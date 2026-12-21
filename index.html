@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -306,28 +306,43 @@
         </div>
 
         <div class="field">
-          <label for="txNoteInput">Description</label>
-          <input id="txNoteInput" type="text" placeholder="e.g. Matcha, Gym pass, Claude Pro" />
+          <label for="txNoteInput">What for?</label>
+          <input id="txNoteInput" type="text" placeholder="e.g. Matcha, Gym pass, VPS" />
         </div>
 
-        <div class="field">
-          <label id="txAccountLabel">Account</label>
-          <div id="txAccountPills" class="pill-grid"></div>
+        <!-- Transfer-only account pickers stay visible -->
+        <div id="txTransferAccounts" class="transfer-fields hidden">
+          <div class="field">
+            <label>From account</label>
+            <div id="txFromAccountPills" class="pill-grid"></div>
+          </div>
+          <div class="field">
+            <label>To account</label>
+            <div id="txToAccountPills" class="pill-grid"></div>
+          </div>
         </div>
 
-        <div id="txToAccountWrap" class="field hidden">
-          <label>Destination account</label>
-          <div id="txToAccountPills" class="pill-grid"></div>
-        </div>
+        <!-- Compact summary bar for Spend / Income (auto-filled, tap to customize) -->
+        <button type="button" id="txDetailsToggle" class="details-toggle">
+          <span id="txDetailsSummary" class="details-summary">Dining &amp; Coffee · Personal · Today</span>
+          <span class="details-caret" id="txDetailsCaret">Edit &#9662;</span>
+        </button>
 
-        <div id="txCategoryWrap" class="field">
-          <label>Category</label>
-          <div id="txCategoryPills" class="pill-wrap"></div>
-        </div>
+        <div id="txDetailsDrawer" class="details-drawer hidden">
+          <div id="txCategoryWrap" class="field">
+            <label>Category</label>
+            <div id="txCategoryPills" class="pill-wrap"></div>
+          </div>
 
-        <div class="field">
-          <label for="txDateInput">Date</label>
-          <input id="txDateInput" type="date" />
+          <div id="txAccountWrap" class="field">
+            <label>Account</label>
+            <div id="txAccountPills" class="pill-grid"></div>
+          </div>
+
+          <div class="field">
+            <label for="txDateInput">Date</label>
+            <input id="txDateInput" type="date" />
+          </div>
         </div>
 
         <button type="submit" id="txSubmitBtn" class="btn-primary full">Record expense</button>
@@ -358,7 +373,7 @@
 
         <div class="field">
           <label for="billNameInput">Name</label>
-          <input id="billNameInput" type="text" placeholder="e.g. Studio Rent, Whoop, Gym, Gemini" required />
+          <input id="billNameInput" type="text" placeholder="e.g. VPS, Studio Rent, Whoop, Gym" required />
         </div>
 
         <div class="field-row">
@@ -377,38 +392,27 @@
         </div>
         <div id="billEstimateHint" class="fx-preview hidden"></div>
 
-        <div class="field-row">
-          <div class="field grow">
-            <label for="billDayInput">Billing day</label>
-            <input id="billDayInput" type="number" min="1" max="31" value="1" required />
-          </div>
-          <div id="billMonthWrap" class="field grow hidden">
-            <label for="billMonthSelect">Renewal month</label>
-            <select id="billMonthSelect">
-              <option value="1">January</option>
-              <option value="2">February</option>
-              <option value="3">March</option>
-              <option value="4">April</option>
-              <option value="5">May</option>
-              <option value="6">June</option>
-              <option value="7">July</option>
-              <option value="8">August</option>
-              <option value="9">September</option>
-              <option value="10">October</option>
-              <option value="11">November</option>
-              <option value="12">December</option>
-            </select>
-          </div>
+        <div class="field">
+          <label for="billDateInput">Next due date</label>
+          <input id="billDateInput" type="date" required />
+          <div id="billDateHint" class="field-help">Pick your next due date (or the date you last paid and we'll roll it to next cycle).</div>
         </div>
 
-        <div class="field">
-          <label>Charge account</label>
-          <div id="billAccountPills" class="pill-grid"></div>
-        </div>
+        <button type="button" id="billDetailsToggle" class="details-toggle">
+          <span id="billDetailsSummary" class="details-summary">Subscriptions · Personal</span>
+          <span class="details-caret" id="billDetailsCaret">Edit &#9662;</span>
+        </button>
 
-        <div class="field">
-          <label>Category</label>
-          <div id="billCategoryPills" class="pill-wrap"></div>
+        <div id="billDetailsDrawer" class="details-drawer hidden">
+          <div class="field">
+            <label>Category</label>
+            <div id="billCategoryPills" class="pill-wrap"></div>
+          </div>
+
+          <div class="field">
+            <label>Account</label>
+            <div id="billAccountPills" class="pill-grid"></div>
+          </div>
         </div>
 
         <div class="sheet-actions">
@@ -440,22 +444,30 @@
         </div>
 
         <div class="field">
-          <label for="payBillIdrInput">Final amount charged (IDR)</label>
+          <label for="payBillIdrInput">Amount charged (IDR)</label>
           <input id="payBillIdrInput" type="text" inputmode="numeric" required />
-          <div class="field-help">Edit to match the exact settled amount on your bank or card statement.</div>
+          <div class="field-help">Adjust if your card or bank statement shows a slightly different IDR total.</div>
         </div>
 
-        <div class="field">
-          <label>Paid from</label>
-          <div id="payBillAccountPills" class="pill-grid"></div>
+        <button type="button" id="payDetailsToggle" class="details-toggle">
+          <span id="payDetailsSummary" class="details-summary">Personal · Today</span>
+          <span class="details-caret" id="payDetailsCaret">Edit &#9662;</span>
+        </button>
+
+        <div id="payDetailsDrawer" class="details-drawer hidden">
+          <div class="field">
+            <label>Paid from</label>
+            <div id="payBillAccountPills" class="pill-grid"></div>
+          </div>
+
+          <div class="field">
+            <label for="payBillDateInput">Payment date</label>
+            <input id="payBillDateInput" type="date" />
+          </div>
         </div>
 
-        <div class="field">
-          <label for="payBillDateInput">Payment date</label>
-          <input id="payBillDateInput" type="date" />
-        </div>
-
-        <button type="submit" class="btn-primary full">Mark as paid</button>
+        <button type="submit" class="btn-primary full">Pay &amp; deduct balance</button>
+        <button type="button" id="btnMarkSettledOnly" class="btn-text-subtle">Already paid earlier · mark settled without deducting</button>
       </form>
     </div>
   </div>
@@ -575,7 +587,7 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./storage.js?v=2"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./storage.js?v=3"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>

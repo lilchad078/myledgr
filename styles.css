@@ -1355,6 +1355,74 @@ html, body {
   margin-top: 4px;
 }
 
+.transfer-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.details-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 11px 13px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.details-toggle:active {
+  background: var(--surface-2);
+}
+
+.details-summary {
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.details-caret {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.details-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.btn-text-subtle {
+  width: 100%;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 8px 4px 2px;
+  cursor: pointer;
+}
+
+.btn-text-subtle:active {
+  color: var(--text);
+}
+
 .divider {
   height: 1px;
   background: var(--border);

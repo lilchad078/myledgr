@@ -76,6 +76,11 @@
     return new Date(Date.UTC(year, month, 0)).getUTCDate();
   }
 
+  function addMonthsParts(year, month, delta) {
+    const d = new Date(Date.UTC(year, month - 1 + delta, 1));
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
+  }
+
   function computeBillDue(bill, todayParts) {
     const { year, month, day } = todayParts;
     const todayUtc = Date.UTC(year, month - 1, day);
@@ -84,9 +89,15 @@
       const targetMonth = Math.min(12, Math.max(1, Number(bill.month_of_year) || 1));
       const thisYearDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(year, targetMonth));
       const thisYearIso = `${year}-${String(targetMonth).padStart(2, '0')}-${String(thisYearDay).padStart(2, '0')}`;
-      const createdAfterThisYearDue =
-        Boolean(bill.created_at && String(bill.created_at).slice(0, 10) > thisYearIso);
-      const baseYear = createdAfterThisYearDue ? year + 1 : year;
+
+      let baseYear = year;
+      if (bill.start_date && /^\d{4}-\d{2}-\d{2}$/.test(bill.start_date)) {
+        const startYear = Number(bill.start_date.slice(0, 4));
+        if (startYear > baseYear) baseYear = startYear;
+      } else if (bill.created_at && String(bill.created_at).slice(0, 10) > thisYearIso) {
+        baseYear = year + 1;
+      }
+
       const periodKey = String(baseYear);
       const isPaid = bill.last_paid_period === periodKey;
       const targetYear = isPaid ? baseYear + 1 : baseYear;
@@ -102,16 +113,32 @@
       };
     }
 
-    const periodKey = `${year}-${String(month).padStart(2, '0')}`;
-    const isPaid = bill.last_paid_period === periodKey;
-    let targetYear = year;
-    let targetMonth = month;
-    if (isPaid) {
-      targetMonth += 1;
-      if (targetMonth > 12) {
-        targetMonth = 1;
-        targetYear += 1;
+    const thisMonthDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(year, month));
+    const thisMonthIso = `${year}-${String(month).padStart(2, '0')}-${String(thisMonthDay).padStart(2, '0')}`;
+    const currentYm = `${year}-${String(month).padStart(2, '0')}`;
+
+    let baseYear = year;
+    let baseMonth = month;
+    if (bill.start_date && /^\d{4}-\d{2}-\d{2}$/.test(bill.start_date)) {
+      const startYm = bill.start_date.slice(0, 7);
+      if (startYm > currentYm) {
+        baseYear = Number(bill.start_date.slice(0, 4));
+        baseMonth = Number(bill.start_date.slice(5, 7));
       }
+    } else if (bill.created_at && String(bill.created_at).slice(0, 10) > thisMonthIso) {
+      const next = addMonthsParts(year, month, 1);
+      baseYear = next.year;
+      baseMonth = next.month;
+    }
+
+    const periodKey = `${baseYear}-${String(baseMonth).padStart(2, '0')}`;
+    const isPaid = bill.last_paid_period === periodKey;
+    let targetYear = baseYear;
+    let targetMonth = baseMonth;
+    if (isPaid) {
+      const next = addMonthsParts(baseYear, baseMonth, 1);
+      targetYear = next.year;
+      targetMonth = next.month;
     }
     const clampedDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(targetYear, targetMonth));
     const dueUtc = Date.UTC(targetYear, targetMonth - 1, clampedDay);
@@ -123,6 +150,31 @@
       daysUntil,
       isOverdue: !isPaid && daysUntil < 0,
     };
+  }
+
+  function normalizeStartDate(rawDate, cycle, todayParts) {
+    if (!rawDate || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return null;
+    let [y, m, d] = rawDate.split('-').map(Number);
+    const todayIso = todayParts.isoDate;
+    let iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (iso < todayIso) {
+      if (cycle === 'yearly') {
+        while (iso < todayIso) {
+          y += 1;
+          const clamped = Math.min(d, daysInMonth(y, m));
+          iso = `${y}-${String(m).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
+        }
+      } else {
+        while (iso < todayIso) {
+          const next = addMonthsParts(y, m, 1);
+          y = next.year;
+          m = next.month;
+          const clamped = Math.min(d, daysInMonth(y, m));
+          iso = `${y}-${String(m).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
+        }
+      }
+    }
+    return iso;
   }
 
   function splitUtf8Chunks(str, maxBytes = MAX_CHUNK_BYTES) {
@@ -496,6 +548,7 @@
       cycle = 'monthly',
       day_of_month = 1,
       month_of_year = null,
+      start_date = null,
       account_code = 'personal',
       category = 'subscriptions',
     }) {
@@ -504,15 +557,27 @@
       if (!Number.isFinite(amt) || amt <= 0) throw new Error('Amount must be greater than 0');
       this.getAccount(account_code);
 
+      const cleanCycle = cycle === 'yearly' ? 'yearly' : 'monthly';
+      const today = getDateParts();
+      const normalizedStart = normalizeStartDate(start_date, cleanCycle, today);
+      let finalDay = Math.min(31, Math.max(1, Math.round(Number(day_of_month) || 1)));
+      let finalMonth =
+        cleanCycle === 'yearly' ? Math.min(12, Math.max(1, Math.round(Number(month_of_year) || 1))) : null;
+
+      if (start_date && /^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
+        finalDay = Number(start_date.slice(8, 10));
+        if (cleanCycle === 'yearly') finalMonth = Number(start_date.slice(5, 7));
+      }
+
       const bill = {
         id: this.meta.nextBillId++,
         name: name.trim(),
         amount_orig: amt,
         currency_orig: String(currency_orig || 'IDR').toUpperCase(),
-        cycle: cycle === 'yearly' ? 'yearly' : 'monthly',
-        day_of_month: Math.min(31, Math.max(1, Math.round(Number(day_of_month) || 1))),
-        month_of_year:
-          cycle === 'yearly' ? Math.min(12, Math.max(1, Math.round(Number(month_of_year) || 1))) : null,
+        cycle: cleanCycle,
+        day_of_month: finalDay,
+        month_of_year: finalMonth,
+        start_date: normalizedStart,
         account_code,
         category: category || 'subscriptions',
         last_paid_period: null,
@@ -530,13 +595,20 @@
       if (fields.amount_orig !== undefined) bill.amount_orig = Number(fields.amount_orig);
       if (fields.currency_orig !== undefined) bill.currency_orig = String(fields.currency_orig).toUpperCase();
       if (fields.cycle !== undefined) bill.cycle = fields.cycle === 'yearly' ? 'yearly' : 'monthly';
-      if (fields.day_of_month !== undefined) {
-        bill.day_of_month = Math.min(31, Math.max(1, Math.round(Number(fields.day_of_month) || 1)));
+      if (fields.start_date !== undefined && fields.start_date && /^\d{4}-\d{2}-\d{2}$/.test(fields.start_date)) {
+        const today = getDateParts();
+        bill.day_of_month = Number(fields.start_date.slice(8, 10));
+        bill.month_of_year = bill.cycle === 'yearly' ? Number(fields.start_date.slice(5, 7)) : null;
+        bill.start_date = normalizeStartDate(fields.start_date, bill.cycle, today);
+      } else {
+        if (fields.day_of_month !== undefined) {
+          bill.day_of_month = Math.min(31, Math.max(1, Math.round(Number(fields.day_of_month) || 1)));
+        }
+        bill.month_of_year =
+          bill.cycle === 'yearly'
+            ? Math.min(12, Math.max(1, Math.round(Number(fields.month_of_year ?? bill.month_of_year ?? 1))))
+            : null;
       }
-      bill.month_of_year =
-        bill.cycle === 'yearly'
-          ? Math.min(12, Math.max(1, Math.round(Number(fields.month_of_year ?? bill.month_of_year ?? 1))))
-          : null;
       if (fields.account_code !== undefined) {
         this.getAccount(fields.account_code);
         bill.account_code = fields.account_code;
@@ -574,6 +646,16 @@
       bill.last_paid_period = due.periodKey;
       await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
       return tx;
+    }
+
+    async markBillSettled(id) {
+      const bill = this.bills.find((b) => b.id === Number(id));
+      if (!bill) throw new Error('Recurring item not found');
+      const today = getDateParts();
+      const due = computeBillDue(bill, today);
+      bill.last_paid_period = due.periodKey;
+      await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
+      return bill;
     }
 
     async updateFxRates({ USD, SGD }) {

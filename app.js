@@ -95,12 +95,56 @@
     summary: null,
     filterType: 'all',
     filterAccount: 'all',
-    txForm: { type: 'expense', currency: 'IDR', account: 'personal', toAccount: 'warung', category: 'dining' },
-    billForm: { cycle: 'monthly', account: 'personal', category: 'subscriptions' },
+    txForm: { type: 'expense', currency: 'IDR', account: 'personal', toAccount: 'warung', category: 'dining', manualCat: false, expanded: false },
+    billForm: { cycle: 'monthly', account: 'personal', category: 'subscriptions', manualCat: false, expanded: false },
     payBillAccount: 'personal',
+    payExpanded: false,
     adjustAccount: 'personal',
     selectedTxId: null,
   };
+
+  const AUTO_EXPENSE_RULES = [
+    ['wellness', /\b(whoop|gym|fitness|pilates|yoga|padel|tennis|run|vitamin|supplement|doctor|clinic|dentist|barber|haircut|skincare|massage|spa|sehat|obat)\b/i],
+    ['living', /\b(kost|kos|rent|sewa|apt|apartment|studio|listrik|pln|water|wifi|internet|indihome|biznet|laundry|room|house)\b/i],
+    ['software', /\b(vps|server|domain|cloudflare|vercel|aws|digitalocean|hetzner|vultr|github|api|proxy|rpc|node|infra|hosting|gear)\b/i],
+    ['subscriptions', /\b(gemini|claude|chatgpt|openai|cursor|spotify|netflix|youtube|icloud|apple|google|adobe|figma|notion|canva|telegram|prime|disney|sub)\b/i],
+    ['dining', /\b(kopi|coffee|matcha|latte|cafe|makan|lunch|dinner|breakfast|food|gofood|grabfood|snack|boba|tea|sushi|ramen|burger|pizza|bakso|nasi|ayam|sarapan|jajan)\b/i],
+    ['mobility', /\b(grab|gojek|uber|taxi|bensin|fuel|pertamina|shell|parkir|parking|tol|toll|flight|tiket|ticket|train|kereta|motor|car)\b/i],
+    ['business', /\b(stok|stock|kulakan|supplier|inventory|restock|packaging|toko|store|shop|ads|marketing|warung|modal)\b/i],
+    ['lifestyle', /\b(baju|shoes|sepatu|uniqlo|zara|belanja|tokopedia|shopee|cinema|bioskop|concert|bar|hangout|gift|kado)\b/i],
+  ];
+
+  const AUTO_INCOME_RULES = [
+    ['salary', /\b(gaji|salary|payroll)\b/i],
+    ['revenue', /\b(omzet|sales|revenue|store|payout|setoran)\b/i],
+    ['freelance', /\b(client|project|proyek|freelance|invoice|fee)\b/i],
+    ['returns', /\b(bot|trade|trading|profit|yield|crypto|sol|pnl|dividen)\b/i],
+  ];
+
+  function inferCategory(text, mode) {
+    const clean = String(text || '').trim();
+    if (!clean) return null;
+    const rules = mode === 'income' ? AUTO_INCOME_RULES : AUTO_EXPENSE_RULES;
+    for (const [catId, regex] of rules) {
+      if (regex.test(clean)) return catId;
+    }
+    return null;
+  }
+
+  function addMonthsIso(isoDate, deltaMonths) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const nextMonthDate = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+    const ny = nextMonthDate.getUTCFullYear();
+    const nm = nextMonthDate.getUTCMonth() + 1;
+    const maxDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+    return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`;
+  }
+
+  function formatShortDate(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '-';
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return `${MONTH_SHORT[m - 1]} ${d}, ${y}`;
+  }
 
   function haptic(kind = 'light') {
     try {
@@ -264,6 +308,10 @@
     if (bill.isOverdue) return `<span class="status-tag overdue">${Math.abs(bill.daysUntil)}d overdue</span>`;
     if (bill.daysUntil === 0) return `<span class="status-tag due">Due today</span>`;
     if (bill.daysUntil <= 7) return `<span class="status-tag due">In ${bill.daysUntil}d</span>`;
+    if (bill.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(bill.dueDate)) {
+      const [, m, d] = bill.dueDate.split('-').map(Number);
+      return `<span class="status-tag neutral">${MONTH_SHORT[m - 1]} ${d}</span>`;
+    }
     const dueLabel =
       bill.cycle === 'yearly'
         ? `${MONTH_SHORT[(bill.month_of_year || 1) - 1]} ${bill.day_of_month}`
@@ -563,6 +611,19 @@
 
   /* ---- MODALS ---- */
 
+  function updateTxDetailsSummary() {
+    const mode = ui.txForm.type;
+    const today = (ui.summary && ui.summary.today) || '';
+    const pickedDate = document.getElementById('txDateInput').value || today;
+    const dateLabel = pickedDate === today ? 'Today' : formatShortDate(pickedDate);
+    const accLabel = getAccountName(ui.txForm.account);
+    const catLabel = CATEGORY_LABELS[ui.txForm.category] || ui.txForm.category;
+    const summaryText = mode === 'transfer' ? `Date · ${dateLabel}` : `${catLabel} · ${accLabel} · ${dateLabel}`;
+    document.getElementById('txDetailsSummary').textContent = summaryText;
+    document.getElementById('txDetailsCaret').textContent = ui.txForm.expanded ? 'Done ▴' : 'Edit ▾';
+    document.getElementById('txDetailsDrawer').classList.toggle('hidden', !ui.txForm.expanded);
+  }
+
   function syncTxModalMode() {
     const mode = ui.txForm.type;
     document.querySelectorAll('#txTypeToggle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === mode));
@@ -572,8 +633,8 @@
     document.getElementById('txModalTitle').textContent = titles[mode];
     document.getElementById('txSubmitBtn').textContent = btns[mode];
 
-    document.getElementById('txAccountLabel').textContent = mode === 'transfer' ? 'From account' : 'Account';
-    document.getElementById('txToAccountWrap').classList.toggle('hidden', mode !== 'transfer');
+    document.getElementById('txTransferAccounts').classList.toggle('hidden', mode !== 'transfer');
+    document.getElementById('txAccountWrap').classList.toggle('hidden', mode === 'transfer');
     document.getElementById('txCategoryWrap').classList.toggle('hidden', mode === 'transfer');
 
     if (mode === 'transfer' && ui.txForm.toAccount === ui.txForm.account) {
@@ -584,16 +645,32 @@
     if (!cats.some((c) => c.id === ui.txForm.category)) ui.txForm.category = cats[0].id;
 
     const accs = getAccountItems();
-    renderPills('txAccountPills', accs, ui.txForm.account, (v) => (ui.txForm.account = v));
+    renderPills('txAccountPills', accs, ui.txForm.account, (v) => {
+      ui.txForm.account = v;
+      updateTxDetailsSummary();
+    });
+    renderPills('txFromAccountPills', accs, ui.txForm.account, (v) => {
+      ui.txForm.account = v;
+      if (ui.txForm.toAccount === v) {
+        ui.txForm.toAccount = accs.find((a) => a.id !== v).id;
+        renderPills('txToAccountPills', accs, ui.txForm.toAccount, (nv) => (ui.txForm.toAccount = nv));
+      }
+    });
     renderPills('txToAccountPills', accs, ui.txForm.toAccount, (v) => (ui.txForm.toAccount = v));
-    renderPills('txCategoryPills', cats, ui.txForm.category, (v) => (ui.txForm.category = v));
+    renderPills('txCategoryPills', cats, ui.txForm.category, (v) => {
+      ui.txForm.category = v;
+      ui.txForm.manualCat = true;
+      updateTxDetailsSummary();
+    });
 
     document.getElementById('txNoteInput').placeholder =
       mode === 'income'
-        ? 'e.g. Monthly payroll, Store payout, Client retainer'
+        ? 'e.g. Salary, Store payout, Client work'
         : mode === 'transfer'
         ? 'e.g. Profit sweep to Personal'
-        : 'e.g. Matcha, Gym pass, Claude Pro';
+        : 'e.g. Matcha, Gym pass, VPS';
+
+    updateTxDetailsSummary();
   }
 
   function updateTxFxPreview() {
@@ -616,6 +693,8 @@
     ui.txForm.currency = 'IDR';
     ui.txForm.account = 'personal';
     ui.txForm.toAccount = 'warung';
+    ui.txForm.manualCat = false;
+    ui.txForm.expanded = false;
     document.getElementById('txAmountInput').value = '';
     document.getElementById('txNoteInput').value = '';
     document.getElementById('txDateInput').value = (ui.summary && ui.summary.today) || '';
@@ -624,6 +703,37 @@
     updateTxFxPreview();
     openModal('txModal');
     setTimeout(() => document.getElementById('txAmountInput').focus(), 120);
+  }
+
+  function updateBillDetailsSummary() {
+    const catLabel = CATEGORY_LABELS[ui.billForm.category] || ui.billForm.category;
+    const accLabel = getAccountName(ui.billForm.account);
+    document.getElementById('billDetailsSummary').textContent = `${catLabel} · ${accLabel}`;
+    document.getElementById('billDetailsCaret').textContent = ui.billForm.expanded ? 'Done ▴' : 'Edit ▾';
+    document.getElementById('billDetailsDrawer').classList.toggle('hidden', !ui.billForm.expanded);
+  }
+
+  function updateBillDateHint() {
+    const raw = document.getElementById('billDateInput').value;
+    const hint = document.getElementById('billDateHint');
+    const today = (ui.summary && ui.summary.today) || '';
+    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      hint.textContent = 'Pick the next due date (or when you last paid and we roll it forward).';
+      return;
+    }
+    const day = Number(raw.slice(8, 10));
+    const month = Number(raw.slice(5, 7));
+    if (today && raw < today) {
+      let nextIso = raw;
+      while (nextIso < today) {
+        nextIso = addMonthsIso(nextIso, ui.billForm.cycle === 'yearly' ? 12 : 1);
+      }
+      hint.textContent = `${formatShortDate(raw)} already passed · scheduled next for ${formatShortDate(nextIso)}.`;
+    } else if (ui.billForm.cycle === 'yearly') {
+      hint.textContent = `Renews every year on ${MONTH_SHORT[month - 1]} ${day}.`;
+    } else {
+      hint.textContent = `Repeats every month on the ${ordinal(day)}.`;
+    }
   }
 
   function updateBillHint() {
@@ -649,12 +759,12 @@
   function syncBillCycleUI() {
     const c = ui.billForm.cycle;
     document.querySelectorAll('#billCycleToggle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === c));
-    document.getElementById('billMonthWrap').classList.toggle('hidden', c !== 'yearly');
     updateBillHint();
+    updateBillDateHint();
   }
 
   function openBillModal(editId = null) {
-    const bill = editId ? store.bills.find((b) => b.id === editId) : null;
+    const bill = editId ? store.getBills().find((b) => b.id === editId) : null;
     document.getElementById('billEditId').value = bill ? String(bill.id) : '';
     document.getElementById('billModalTitle').textContent = bill ? 'Edit recurring' : 'Add recurring';
     document.getElementById('btnDeleteBill').classList.toggle('hidden', !bill);
@@ -663,6 +773,11 @@
     ui.billForm.cycle = bill ? bill.cycle : 'monthly';
     ui.billForm.account = bill ? bill.account_code : 'personal';
     ui.billForm.category = bill ? (legacyCatMap[bill.category] || bill.category) : 'subscriptions';
+    ui.billForm.manualCat = Boolean(bill);
+    ui.billForm.expanded = false;
+
+    const today = (ui.summary && ui.summary.today) || new Date().toISOString().slice(0, 10);
+    const defaultNextDate = bill ? bill.dueDate : addMonthsIso(today, 1);
 
     document.getElementById('billNameInput').value = bill ? bill.name : '';
     document.getElementById('billCurrencySelect').value = bill ? bill.currency_orig : 'IDR';
@@ -671,13 +786,29 @@
         ? Math.round(bill.amount_orig).toLocaleString('id-ID')
         : String(bill.amount_orig)
       : '';
-    document.getElementById('billDayInput').value = bill ? bill.day_of_month : 1;
-    document.getElementById('billMonthSelect').value = bill && bill.month_of_year ? bill.month_of_year : 1;
+    document.getElementById('billDateInput').value = defaultNextDate;
 
-    renderPills('billAccountPills', getAccountItems(), ui.billForm.account, (v) => (ui.billForm.account = v));
-    renderPills('billCategoryPills', BILL_CATEGORIES, ui.billForm.category, (v) => (ui.billForm.category = v));
+    renderPills('billAccountPills', getAccountItems(), ui.billForm.account, (v) => {
+      ui.billForm.account = v;
+      updateBillDetailsSummary();
+    });
+    renderPills('billCategoryPills', BILL_CATEGORIES, ui.billForm.category, (v) => {
+      ui.billForm.category = v;
+      ui.billForm.manualCat = true;
+      updateBillDetailsSummary();
+    });
+    updateBillDetailsSummary();
     syncBillCycleUI();
     openModal('billModal');
+  }
+
+  function updatePayDetailsSummary() {
+    const today = (ui.summary && ui.summary.today) || '';
+    const picked = document.getElementById('payBillDateInput').value || today;
+    const dateLabel = picked === today ? 'Today' : formatShortDate(picked);
+    document.getElementById('payDetailsSummary').textContent = `${getAccountName(ui.payBillAccount)} · ${dateLabel}`;
+    document.getElementById('payDetailsCaret').textContent = ui.payExpanded ? 'Done ▴' : 'Edit ▾';
+    document.getElementById('payDetailsDrawer').classList.toggle('hidden', !ui.payExpanded);
   }
 
   function openPayBillModal(billId) {
@@ -692,7 +823,12 @@
     document.getElementById('payBillDateInput').value = (ui.summary && ui.summary.today) || '';
 
     ui.payBillAccount = bill.account_code;
-    renderPills('payBillAccountPills', getAccountItems(), ui.payBillAccount, (v) => (ui.payBillAccount = v));
+    ui.payExpanded = false;
+    renderPills('payBillAccountPills', getAccountItems(), ui.payBillAccount, (v) => {
+      ui.payBillAccount = v;
+      updatePayDetailsSummary();
+    });
+    updatePayDetailsSummary();
     openModal('payBillModal');
   }
 
@@ -846,8 +982,55 @@
     }
   });
 
+  document.getElementById('txDetailsToggle').addEventListener('click', () => {
+    ui.txForm.expanded = !ui.txForm.expanded;
+    updateTxDetailsSummary();
+  });
+  document.getElementById('txDateInput').addEventListener('change', updateTxDetailsSummary);
+  document.getElementById('txNoteInput').addEventListener('input', (e) => {
+    if (ui.txForm.manualCat || ui.txForm.type === 'transfer') return;
+    const guessed = inferCategory(e.target.value, ui.txForm.type);
+    if (guessed && guessed !== ui.txForm.category) {
+      ui.txForm.category = guessed;
+      const cats = ui.txForm.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      renderPills('txCategoryPills', cats, ui.txForm.category, (v) => {
+        ui.txForm.category = v;
+        ui.txForm.manualCat = true;
+        updateTxDetailsSummary();
+      });
+      updateTxDetailsSummary();
+    }
+  });
+
+  document.getElementById('billDetailsToggle').addEventListener('click', () => {
+    ui.billForm.expanded = !ui.billForm.expanded;
+    updateBillDetailsSummary();
+  });
+  document.getElementById('billDateInput').addEventListener('change', updateBillDateHint);
+  document.getElementById('billNameInput').addEventListener('input', (e) => {
+    if (ui.billForm.manualCat) return;
+    const guessed = inferCategory(e.target.value, 'expense');
+    if (guessed && BILL_CATEGORIES.some((c) => c.id === guessed) && guessed !== ui.billForm.category) {
+      ui.billForm.category = guessed;
+      renderPills('billCategoryPills', BILL_CATEGORIES, ui.billForm.category, (v) => {
+        ui.billForm.category = v;
+        ui.billForm.manualCat = true;
+        updateBillDetailsSummary();
+      });
+      updateBillDetailsSummary();
+    }
+  });
+
   document.querySelectorAll('#billCycleToggle .seg-btn').forEach((b) =>
-    b.addEventListener('click', () => { ui.billForm.cycle = b.dataset.val; syncBillCycleUI(); })
+    b.addEventListener('click', () => {
+      ui.billForm.cycle = b.dataset.val;
+      const editId = document.getElementById('billEditId').value;
+      if (!editId) {
+        const today = (ui.summary && ui.summary.today) || new Date().toISOString().slice(0, 10);
+        document.getElementById('billDateInput').value = addMonthsIso(today, ui.billForm.cycle === 'yearly' ? 12 : 1);
+      }
+      syncBillCycleUI();
+    })
   );
   document.getElementById('billCurrencySelect').addEventListener('change', () => {
     if (document.getElementById('billCurrencySelect').value === 'IDR') {
@@ -867,13 +1050,15 @@
     const amount = parseNumeric(document.getElementById('billAmountInput').value, cur !== 'IDR');
     if (amount <= 0) return showToast('Enter an amount greater than 0');
 
+    const pickedDate = document.getElementById('billDateInput').value;
     const payload = {
       name: document.getElementById('billNameInput').value.trim(),
       amount_orig: amount,
       currency_orig: cur,
       cycle: ui.billForm.cycle,
-      day_of_month: Number(document.getElementById('billDayInput').value) || 1,
-      month_of_year: ui.billForm.cycle === 'yearly' ? Number(document.getElementById('billMonthSelect').value) || 1 : null,
+      start_date: pickedDate || null,
+      day_of_month: pickedDate ? Number(pickedDate.slice(8, 10)) : 1,
+      month_of_year: ui.billForm.cycle === 'yearly' && pickedDate ? Number(pickedDate.slice(5, 7)) : null,
       account_code: ui.billForm.account,
       category: ui.billForm.category,
     };
@@ -903,6 +1088,11 @@
     showToast('Recurring item removed');
   });
 
+  document.getElementById('payDetailsToggle').addEventListener('click', () => {
+    ui.payExpanded = !ui.payExpanded;
+    updatePayDetailsSummary();
+  });
+  document.getElementById('payBillDateInput').addEventListener('change', updatePayDetailsSummary);
   document.getElementById('payBillIdrInput').addEventListener('input', (e) => formatIntegerInput(e.target));
   document.getElementById('payBillForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -919,6 +1109,20 @@
       haptic('success');
       renderAll();
       showToast('Payment recorded');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.getElementById('btnMarkSettledOnly').addEventListener('click', async () => {
+    const billId = Number(document.getElementById('payBillId').value);
+    if (!billId) return;
+    try {
+      await store.markBillSettled(billId);
+      closeModal('payBillModal');
+      haptic('success');
+      renderAll();
+      showToast('Marked settled · balance unchanged');
     } catch (err) {
       showToast(err.message);
     }
