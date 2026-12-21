@@ -6,11 +6,20 @@
   const DEFAULT_TZ = 'Asia/Makassar';
 
   const DEFAULT_ACCOUNTS = [
-    { code: 'personal', name: 'Personal', color: '#38BDF8', balance_idr: 0 },
-    { code: 'warung', name: 'Warung', color: '#F59E0B', balance_idr: 0 },
-    { code: 'ops', name: 'Ops', color: '#A78BFA', balance_idr: 0 },
-    { code: 'bot', name: 'Bot', color: '#34D399', balance_idr: 0 },
+    { code: 'personal', name: 'Personal', subtitle: 'Everyday', color: '#E4E4E7', balance_idr: 0 },
+    { code: 'warung', name: 'Business', subtitle: 'Commerce', color: '#D4A373', balance_idr: 0 },
+    { code: 'ops', name: 'Operations', subtitle: 'Tools & stack', color: '#94A3B8', balance_idr: 0 },
+    { code: 'bot', name: 'Capital', subtitle: 'Bots & reserve', color: '#6EE7B7', balance_idr: 0 },
   ];
+
+  const LEGACY_ACCOUNT_NAMES = {
+    personal: ['Personal'],
+    warung: ['Warung'],
+    ops: ['Ops'],
+    bot: ['Bot'],
+  };
+
+  const LEGACY_COLORS = new Set(['#38BDF8', '#F59E0B', '#A78BFA', '#34D399']);
 
   const DEFAULT_META = {
     v: 1,
@@ -20,6 +29,28 @@
     billChunks: 0,
     txChunks: 0,
   };
+
+  function normalizeAccounts(list) {
+    if (!Array.isArray(list) || !list.length) {
+      return JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS));
+    }
+    const defaultsByCode = new Map(DEFAULT_ACCOUNTS.map((a) => [a.code, a]));
+    return list.map((acc) => {
+      const def = defaultsByCode.get(acc.code);
+      if (!def) return { ...acc, balance_idr: Number(acc.balance_idr) || 0 };
+      const legacyNames = LEGACY_ACCOUNT_NAMES[acc.code] || [];
+      const shouldRename = !acc.name || legacyNames.includes(acc.name);
+      const shouldRecolor = !acc.color || LEGACY_COLORS.has(String(acc.color).toUpperCase());
+      return {
+        ...def,
+        ...acc,
+        name: shouldRename ? def.name : acc.name,
+        subtitle: acc.subtitle || def.subtitle,
+        color: shouldRecolor ? def.color : acc.color,
+        balance_idr: Number(acc.balance_idr) || 0,
+      };
+    });
+  }
 
   function getDateParts(date = new Date(), tz = DEFAULT_TZ) {
     const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -51,9 +82,14 @@
 
     if (bill.cycle === 'yearly') {
       const targetMonth = Math.min(12, Math.max(1, Number(bill.month_of_year) || 1));
-      const periodKey = String(year);
+      const thisYearDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(year, targetMonth));
+      const thisYearIso = `${year}-${String(targetMonth).padStart(2, '0')}-${String(thisYearDay).padStart(2, '0')}`;
+      const createdAfterThisYearDue =
+        Boolean(bill.created_at && String(bill.created_at).slice(0, 10) > thisYearIso);
+      const baseYear = createdAfterThisYearDue ? year + 1 : year;
+      const periodKey = String(baseYear);
       const isPaid = bill.last_paid_period === periodKey;
-      const targetYear = isPaid ? year + 1 : year;
+      const targetYear = isPaid ? baseYear + 1 : baseYear;
       const clampedDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(targetYear, targetMonth));
       const dueUtc = Date.UTC(targetYear, targetMonth - 1, clampedDay);
       const daysUntil = Math.round((dueUtc - todayUtc) / 86400000);
@@ -197,9 +233,7 @@
       if (base.ledger_accounts) {
         try {
           const parsedAcc = JSON.parse(base.ledger_accounts);
-          if (Array.isArray(parsedAcc) && parsedAcc.length) {
-            this.accounts = parsedAcc;
-          }
+          this.accounts = normalizeAccounts(parsedAcc);
         } catch {}
       }
 
@@ -262,7 +296,7 @@
 
     getAccount(code) {
       const acc = this.accounts.find((a) => a.code === code);
-      if (!acc) throw new Error(`Kantong tidak ditemukan: ${code}`);
+      if (!acc) throw new Error(`Account not found: ${code}`);
       return acc;
     }
 
@@ -283,12 +317,13 @@
       category,
       note = '',
       bill_id = null,
+      bill_period = null,
       tx_date,
     }) {
       const today = getDateParts();
       const effectiveDate = tx_date && /^\d{4}-\d{2}-\d{2}$/.test(tx_date) ? tx_date : today.isoDate;
       const cleanOrig = Number(amount_orig);
-      if (!Number.isFinite(cleanOrig) || cleanOrig <= 0) throw new Error('Nominal harus lebih dari 0');
+      if (!Number.isFinite(cleanOrig) || cleanOrig <= 0) throw new Error('Enter an amount greater than 0');
 
       const cur = String(currency_orig || 'IDR').toUpperCase();
       let finalIdr;
@@ -306,12 +341,12 @@
 
       if (type === 'transfer') {
         if (!to_account_code || to_account_code === account_code) {
-          throw new Error('Pilih kantong tujuan yang berbeda');
+          throw new Error('Select a different destination account');
         }
         const fromAcc = this.getAccount(account_code);
         const toAcc = this.getAccount(to_account_code);
         const groupId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const cleanNote = note.trim() || `Transfer ${fromAcc.name} -> ${toAcc.name}`;
+        const cleanNote = note.trim() || `${fromAcc.name} to ${toAcc.name}`;
 
         const outTx = {
           id: this.meta.nextTxId++,
@@ -343,7 +378,7 @@
         return outTx;
       }
 
-      if (!['expense', 'income'].includes(type)) throw new Error('Tipe transaksi tidak valid');
+      if (!['expense', 'income'].includes(type)) throw new Error('Invalid transaction type');
       const acc = this.getAccount(account_code);
       const tx = {
         id: this.meta.nextTxId++,
@@ -353,9 +388,10 @@
         fx_rate: finalFxRate,
         amount_idr: finalIdr,
         account_code,
-        category: (category || (type === 'income' ? 'pemasukan' : 'lainnya')).trim(),
+        category: (category || (type === 'income' ? 'other_income' : 'other')).trim(),
         note: note.trim(),
         bill_id,
+        bill_period,
         transfer_group_id: null,
         is_adjust: 0,
         tx_date: effectiveDate,
@@ -371,7 +407,7 @@
     async deleteTransaction(id) {
       const txId = Number(id);
       const tx = this.transactions.find((t) => t.id === txId);
-      if (!tx) throw new Error('Transaksi tidak ditemukan');
+      if (!tx) throw new Error('Entry not found');
 
       let billTouched = false;
       if (tx.transfer_group_id) {
@@ -392,7 +428,7 @@
         if (tx.bill_id) {
           const bill = this.bills.find((b) => b.id === tx.bill_id);
           if (bill) {
-            const txPeriod = bill.cycle === 'yearly' ? tx.tx_date.slice(0, 4) : tx.tx_date.slice(0, 7);
+            const txPeriod = tx.bill_period || (bill.cycle === 'yearly' ? tx.tx_date.slice(0, 4) : tx.tx_date.slice(0, 7));
             if (bill.last_paid_period === txPeriod) {
               bill.last_paid_period = null;
               billTouched = true;
@@ -405,10 +441,10 @@
       return true;
     }
 
-    async adjustBalance({ account_code, actual_balance_idr, note = 'Sesuaikan saldo' }) {
+    async adjustBalance({ account_code, actual_balance_idr, note = 'Balance reconciliation' }) {
       const acc = this.getAccount(account_code);
       const actual = Math.round(Number(actual_balance_idr));
-      if (!Number.isFinite(actual)) throw new Error('Saldo tidak valid');
+      if (!Number.isFinite(actual)) throw new Error('Invalid balance amount');
       const diff = actual - Number(acc.balance_idr);
       if (diff === 0) return { adjusted: false, diff: 0 };
 
@@ -421,8 +457,8 @@
         fx_rate: 1,
         amount_idr: diff,
         account_code,
-        category: 'penyesuaian',
-        note: note.trim() || 'Sesuaikan saldo',
+        category: 'reconciliation',
+        note: note.trim() || 'Balance reconciliation',
         bill_id: null,
         transfer_group_id: null,
         is_adjust: 1,
@@ -461,11 +497,11 @@
       day_of_month = 1,
       month_of_year = null,
       account_code = 'personal',
-      category = 'langganan',
+      category = 'subscriptions',
     }) {
-      if (!name || !name.trim()) throw new Error('Nama biaya wajib diisi');
+      if (!name || !name.trim()) throw new Error('Enter a name for this recurring item');
       const amt = Number(amount_orig);
-      if (!Number.isFinite(amt) || amt <= 0) throw new Error('Nominal harus > 0');
+      if (!Number.isFinite(amt) || amt <= 0) throw new Error('Amount must be greater than 0');
       this.getAccount(account_code);
 
       const bill = {
@@ -478,7 +514,7 @@
         month_of_year:
           cycle === 'yearly' ? Math.min(12, Math.max(1, Math.round(Number(month_of_year) || 1))) : null,
         account_code,
-        category: category || 'langganan',
+        category: category || 'subscriptions',
         last_paid_period: null,
         created_at: new Date().toISOString(),
       };
@@ -489,7 +525,7 @@
 
     async updateBill(id, fields) {
       const bill = this.bills.find((b) => b.id === Number(id));
-      if (!bill) throw new Error('Tagihan tidak ditemukan');
+      if (!bill) throw new Error('Recurring item not found');
       if (fields.name !== undefined) bill.name = String(fields.name).trim();
       if (fields.amount_orig !== undefined) bill.amount_orig = Number(fields.amount_orig);
       if (fields.currency_orig !== undefined) bill.currency_orig = String(fields.currency_orig).toUpperCase();
@@ -518,7 +554,7 @@
 
     async payBill(id, { amount_idr, account_code, tx_date } = {}) {
       const bill = this.bills.find((b) => b.id === Number(id));
-      if (!bill) throw new Error('Tagihan tidak ditemukan');
+      if (!bill) throw new Error('Recurring item not found');
       const today = getDateParts();
       const due = computeBillDue(bill, today);
 
@@ -528,9 +564,10 @@
         currency_orig: bill.currency_orig,
         amount_idr: amount_idr ? Math.round(Number(amount_idr)) : undefined,
         account_code: account_code || bill.account_code,
-        category: bill.category || 'langganan',
-        note: `${bill.name} (${bill.cycle === 'yearly' ? 'Tahunan' : 'Bulanan'})`,
+        category: bill.category || 'subscriptions',
+        note: `${bill.name} · ${bill.cycle === 'yearly' ? 'Annual' : 'Monthly'}`,
         bill_id: bill.id,
+        bill_period: due.periodKey,
         tx_date: tx_date || today.isoDate,
       });
 
@@ -632,9 +669,9 @@
     async importJson(raw) {
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.app !== 'ledger' || !Array.isArray(parsed.accounts)) {
-        throw new Error('Format backup Ledger tidak valid');
+        throw new Error('Invalid Ledger backup format');
       }
-      this.accounts = parsed.accounts;
+      this.accounts = normalizeAccounts(parsed.accounts);
       this.bills = Array.isArray(parsed.bills) ? parsed.bills : [];
       this.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
       this.meta.fx = { ...DEFAULT_META.fx, ...(parsed.fx || {}) };
@@ -645,5 +682,5 @@
   }
 
   root.LedgerStore = LedgerStore;
-  root._LedgerStorageTestHelpers = { splitUtf8Chunks, MAX_CHUNK_BYTES };
+  root._LedgerStorageTestHelpers = { splitUtf8Chunks, MAX_CHUNK_BYTES, normalizeAccounts };
 })(typeof window !== 'undefined' ? window : globalThis);

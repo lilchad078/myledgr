@@ -1,10 +1,10 @@
-# Ledger Mini App (GitHub Pages + Telegram CloudStorage)
+# Ledger — Personal Finance Telegram Mini App
 
-Mini App pencatat keuangan pribadi yang berjalan 100% di **GitHub Pages** dan menyimpan data langsung di **CloudStorage resmi Telegram** milik akunmu (tanpa VPS, tanpa server lokal, gratis selamanya).
+Clean, modern personal finance Mini App hosted on GitHub Pages with data synced privately in Telegram CloudStorage (zero VPS, zero external backend).
 
-## Fitur Utama
-- Catat **Pengeluaran**, **Pemasukan**, dan **Transfer** antar kantong (`Personal`, `Warung`, `Ops`, `Bot`).
-- Kelola **Biaya Rutin Bulanan** (kost, gym, langganan) dan **Tahunan** (Whoop, domain) dalam `IDR`, `USD`, atau `SGD`, lengkap dengan konversi beban bulanan (`tahunan ÷ 12`).
-- Tombol **Bayar** sekali klik dengan nominal Rupiah bisa diedit sesuai angka pasti mutasi bank/kartu.
-- **Atur Saldo** untuk menyamakan saldo tercatat dengan saldo asli tanpa merusak catatan belanja.
-- **Backup & Pulihkan JSON** manual selain sinkronisasi otomatis Cloud Telegram.
+## Features
+- **Accounts**: `Personal`, `Business`, `Operations`, and `Capital` with instant balance reconciliation.
+- **Cashflow**: Fast logging for expenses, income, and internal transfers across `IDR`, `USD`, and `SGD`.
+- **Recurring**: Monthly and annual commitments (rent, wellness, Whoop, subscriptions) with amortized monthly burn calculation and one-tap payment confirmation.
+- **Activity**: Monthly category breakdown with stacked visualization and filterable transaction ledger.
+- **Privacy**: All financial records live strictly in your private Telegram CloudStorage; only static UI code is hosted on GitHub Pages.

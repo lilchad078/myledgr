@@ -5,65 +5,98 @@
   if (tg) {
     tg.ready();
     tg.expand();
-    if (tg.setHeaderColor) tg.setHeaderColor('#090F1E');
-    if (tg.setBackgroundColor) tg.setBackgroundColor('#090F1E');
+    if (tg.setHeaderColor) tg.setHeaderColor('#09090B');
+    if (tg.setBackgroundColor) tg.setBackgroundColor('#09090B');
   }
 
   const store = new window.LedgerStore();
 
-  const MONTH_NAMES = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
-  ];
   const MONTH_SHORT = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
   const EXPENSE_CATEGORIES = [
-    { id: 'makan', label: 'Makan & Kopi' },
-    { id: 'kost', label: 'Kost & Rumah' },
-    { id: 'gym', label: 'Gym & Sehat' },
-    { id: 'langganan', label: 'Langganan' },
-    { id: 'warung', label: 'Kulakan Warung' },
-    { id: 'ops', label: 'Ops & Alat' },
-    { id: 'transport', label: 'Transport' },
-    { id: 'lainnya', label: 'Lainnya' },
+    { id: 'dining', label: 'Dining & Coffee' },
+    { id: 'living', label: 'Living & Rent' },
+    { id: 'wellness', label: 'Wellness' },
+    { id: 'subscriptions', label: 'Subscriptions' },
+    { id: 'business', label: 'Business' },
+    { id: 'software', label: 'Tools & Stack' },
+    { id: 'mobility', label: 'Mobility' },
+    { id: 'lifestyle', label: 'Lifestyle' },
+    { id: 'other', label: 'Other' },
   ];
 
   const INCOME_CATEGORIES = [
-    { id: 'gaji', label: 'Gaji' },
-    { id: 'omzet_warung', label: 'Omzet Warung' },
-    { id: 'proyek', label: 'Proyek / Freelance' },
-    { id: 'bot', label: 'Hasil Bot' },
-    { id: 'pemasukan', label: 'Lainnya' },
+    { id: 'salary', label: 'Salary' },
+    { id: 'revenue', label: 'Business Revenue' },
+    { id: 'freelance', label: 'Client Work' },
+    { id: 'returns', label: 'Bot Returns' },
+    { id: 'other_income', label: 'Other Income' },
   ];
 
   const BILL_CATEGORIES = [
-    { id: 'kost', label: 'Kost & Rumah' },
-    { id: 'gym', label: 'Gym & Sehat' },
-    { id: 'langganan', label: 'Langganan' },
-    { id: 'ops', label: 'Ops & Server' },
-    { id: 'warung', label: 'Warung' },
-    { id: 'lainnya', label: 'Lainnya' },
+    { id: 'living', label: 'Living & Rent' },
+    { id: 'wellness', label: 'Wellness' },
+    { id: 'subscriptions', label: 'Subscriptions' },
+    { id: 'software', label: 'Tools & Stack' },
+    { id: 'business', label: 'Business' },
+    { id: 'other', label: 'Other' },
   ];
 
-  const CATEGORY_LABELS = {};
-  [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...BILL_CATEGORIES].forEach((c) => {
-    CATEGORY_LABELS[c.id] = c.label;
-  });
-  CATEGORY_LABELS.transfer = 'Transfer';
-  CATEGORY_LABELS.penyesuaian = 'Penyesuaian';
+  // Includes legacy Indonesian category IDs so historical CloudStorage data renders seamlessly
+  const CATEGORY_LABELS = {
+    dining: 'Dining & Coffee',
+    makan: 'Dining & Coffee',
+    living: 'Living & Rent',
+    kost: 'Living & Rent',
+    wellness: 'Wellness',
+    gym: 'Wellness',
+    subscriptions: 'Subscriptions',
+    langganan: 'Subscriptions',
+    business: 'Business',
+    warung: 'Business',
+    software: 'Tools & Stack',
+    ops: 'Tools & Stack',
+    mobility: 'Mobility',
+    transport: 'Mobility',
+    lifestyle: 'Lifestyle',
+    other: 'Other',
+    lainnya: 'Other',
+    salary: 'Salary',
+    gaji: 'Salary',
+    revenue: 'Business Revenue',
+    omzet_warung: 'Business Revenue',
+    freelance: 'Client Work',
+    proyek: 'Client Work',
+    returns: 'Bot Returns',
+    bot: 'Bot Returns',
+    other_income: 'Other Income',
+    pemasukan: 'Other Income',
+    transfer: 'Transfer',
+    reconciliation: 'Reconciliation',
+    penyesuaian: 'Reconciliation',
+  };
 
-  const ACCOUNT_LABELS = { personal: 'Personal', warung: 'Warung', ops: 'Ops', bot: 'Bot' };
+  const BREAKDOWN_PALETTE = [
+    '#F4F4F6',
+    '#D4A373',
+    '#6EE7B7',
+    '#94A3B8',
+    '#A1A1AA',
+    '#FCA5A5',
+  ];
+
+  const CURRENCY_PREFIX = { IDR: 'Rp', USD: '$', SGD: 'S$' };
 
   const ui = {
     month: '',
     summary: null,
     filterType: 'all',
     filterAccount: 'all',
-    txForm: { type: 'expense', currency: 'IDR', account: 'personal', toAccount: 'warung', category: 'makan' },
-    billForm: { cycle: 'monthly', account: 'personal', category: 'langganan' },
+    txForm: { type: 'expense', currency: 'IDR', account: 'personal', toAccount: 'warung', category: 'dining' },
+    billForm: { cycle: 'monthly', account: 'personal', category: 'subscriptions' },
     payBillAccount: 'personal',
     adjustAccount: 'personal',
     selectedTxId: null,
@@ -80,26 +113,39 @@
 
   function formatIdr(val, withSign = false) {
     const num = Math.round(Number(val) || 0);
-    const sign = withSign ? (num > 0 ? '+' : num < 0 ? '-' : '') : num < 0 ? '-' : '';
+    const sign = withSign ? (num > 0 ? '+' : num < 0 ? '−' : '') : num < 0 ? '−' : '';
     return `${sign}Rp ${Math.abs(num).toLocaleString('id-ID')}`;
+  }
+
+  function formatHeroIdr(val) {
+    const num = Math.round(Number(val) || 0);
+    const sign = num < 0 ? '−' : '';
+    return `${sign}<span class="cur">Rp</span>${Math.abs(num).toLocaleString('id-ID')}`;
   }
 
   function formatOrig(amount, currency) {
     if (currency === 'IDR') return formatIdr(amount);
     const num = Number(amount);
-    return `${currency} ${Number.isInteger(num) ? num.toLocaleString('en-US') : num.toFixed(2)}`;
+    const formatted = Number.isInteger(num) ? num.toLocaleString('en-US') : num.toFixed(2);
+    return `${currency} ${formatted}`;
   }
 
   function formatMonthLabel(ym) {
     if (!ym) return '-';
     const [y, m] = ym.split('-').map(Number);
-    return `${MONTH_NAMES[m - 1]} ${y}`;
+    return `${MONTH_SHORT[m - 1]} ${y}`;
   }
 
   function shiftMonth(ym, delta) {
     const [y, m] = ym.split('-').map(Number);
     const d = new Date(Date.UTC(y, m - 1 + delta, 1));
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function shiftIsoDay(isoDate, delta) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
   }
 
   function parseNumeric(str, allowDecimal = false) {
@@ -122,10 +168,63 @@
       .replace(/"/g, '&quot;');
   }
 
+  function ordinal(day) {
+    const n = Number(day) || 1;
+    const mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+    const suffix = { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th';
+    return `${n}${suffix}`;
+  }
+
   function formatDateHeading(isoDate, todayIso) {
-    if (isoDate === todayIso) return 'Hari ini';
+    if (isoDate === todayIso) return 'Today';
+    if (todayIso && isoDate === shiftIsoDay(todayIso, -1)) return 'Yesterday';
     const [y, m, d] = isoDate.split('-').map(Number);
     return `${d} ${MONTH_SHORT[m - 1]} ${y}`;
+  }
+
+  function getAccountName(code) {
+    const acc = store.accounts.find((a) => a.code === code);
+    return acc ? acc.name : code;
+  }
+
+  function getCategoryIcon(category, txType) {
+    if (txType === 'income') {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7L7 17"/><path d="M7 9v8h8"/></svg>';
+    }
+    if (txType === 'transfer_in' || txType === 'transfer_out' || category === 'transfer') {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14l-3.5-3.5"/><path d="M19 15H5l3.5 3.5"/></svg>';
+    }
+    if (txType === 'adjust' || category === 'reconciliation' || category === 'penyesuaian') {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16"/><circle cx="9" cy="8" r="2"/><path d="M4 16h16"/><circle cx="15" cy="16" r="2"/></svg>';
+    }
+    switch (category) {
+      case 'wellness':
+      case 'gym':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>';
+      case 'subscriptions':
+      case 'langganan':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg>';
+      case 'living':
+      case 'kost':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
+      case 'dining':
+      case 'makan':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2"/><path d="M8 6v1.5M12 6v1.5"/></svg>';
+      case 'business':
+      case 'warung':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+      case 'software':
+      case 'ops':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><circle cx="8" cy="7" r="0.8" fill="currentColor"/><circle cx="8" cy="17" r="0.8" fill="currentColor"/></svg>';
+      case 'mobility':
+      case 'transport':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l1.5-5h11L19 12"/><rect x="3" y="12" width="18" height="6" rx="2"/><circle cx="7.5" cy="15" r="1"/><circle cx="16.5" cy="15" r="1"/></svg>';
+      case 'lifestyle':
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';
+      default:
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>';
+    }
   }
 
   let toastTimer = null;
@@ -134,7 +233,7 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2500);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
   }
 
   function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -160,45 +259,43 @@
     return store.accounts.map((a) => ({ id: a.code, label: a.name }));
   }
 
-  function getDueBadge(bill) {
-    if (bill.isPaid) return `<span class="badge paid">Lunas ${bill.cycle === 'yearly' ? bill.periodKey : 'bulan ini'}</span>`;
-    if (bill.isOverdue) return `<span class="badge overdue">Lewat ${Math.abs(bill.daysUntil)} hari</span>`;
-    if (bill.daysUntil === 0) return `<span class="badge due">Jatuh tempo hari ini</span>`;
-    if (bill.daysUntil <= 7) return `<span class="badge due">${bill.daysUntil} hari lagi</span>`;
+  function getDueTag(bill) {
+    if (bill.isPaid) return `<span class="status-tag paid">Paid</span>`;
+    if (bill.isOverdue) return `<span class="status-tag overdue">${Math.abs(bill.daysUntil)}d overdue</span>`;
+    if (bill.daysUntil === 0) return `<span class="status-tag due">Due today</span>`;
+    if (bill.daysUntil <= 7) return `<span class="status-tag due">In ${bill.daysUntil}d</span>`;
     const dueLabel =
       bill.cycle === 'yearly'
-        ? `${bill.day_of_month} ${MONTH_SHORT[(bill.month_of_year || 1) - 1]}`
-        : `Tgl ${bill.day_of_month}`;
-    return `<span class="badge">${dueLabel}</span>`;
+        ? `${MONTH_SHORT[(bill.month_of_year || 1) - 1]} ${bill.day_of_month}`
+        : `Every ${ordinal(bill.day_of_month)}`;
+    return `<span class="status-tag neutral">${dueLabel}</span>`;
   }
 
   function renderBillRow(bill, compact = false) {
-    const cycleBadge =
-      bill.cycle === 'yearly' ? `<span class="badge yearly">Tahunan</span>` : `<span class="badge monthly">Bulanan</span>`;
-    const origNote =
-      bill.currency_orig !== 'IDR'
-        ? `${formatOrig(bill.amount_orig, bill.currency_orig)} &middot; ~${formatIdr(bill.estimated_idr)}`
-        : formatIdr(bill.estimated_idr);
-    const perMonthHint =
-      bill.cycle === 'yearly' ? `<span class="row-sub-amount">~${formatIdr(bill.monthly_equivalent_idr)}/bln</span>` : '';
+    const accName = getAccountName(bill.account_code);
+    const fxNote = bill.currency_orig !== 'IDR' ? formatOrig(bill.amount_orig, bill.currency_orig) : '';
+    const extraInfo = fxNote
+      ? `${fxNote} · ${accName}`
+      : bill.cycle === 'yearly'
+      ? `~${formatIdr(bill.monthly_equivalent_idr)}/mo · ${accName}`
+      : accName;
 
     return `
-      <div class="row-card">
-        <div class="row-main">
-          <div class="row-title">${esc(bill.name)}</div>
-          <div class="row-meta">
-            ${cycleBadge}
-            ${getDueBadge(bill)}
-            <span class="badge">${esc(ACCOUNT_LABELS[bill.account_code] || bill.account_code)}</span>
+      <div class="ledger-row ${!compact ? 'clickable' : ''}" ${!compact ? `data-edit-bill="${bill.id}"` : ''}>
+        <div class="row-icon">${getCategoryIcon(bill.category, 'expense')}</div>
+        <div class="bill-body">
+          <div class="bill-head">
+            <div class="row-title">${esc(bill.name)}</div>
+            <div class="tx-amount">${formatIdr(bill.estimated_idr)}</div>
           </div>
-          <div class="row-meta" style="margin-top:5px;">
-            <strong style="color:#E2E8F0">${origNote}</strong>
-            ${perMonthHint}
+          <div class="bill-foot">
+            <div class="bill-meta">
+              ${getDueTag(bill)}
+              <span class="dot-sep">&middot;</span>
+              <span class="meta-trunc">${esc(extraInfo)}</span>
+            </div>
+            ${!bill.isPaid ? `<button type="button" class="btn-pay" data-pay-bill="${bill.id}">Pay</button>` : ''}
           </div>
-        </div>
-        <div class="bill-actions">
-          ${!compact ? `<button type="button" class="btn-edit-mini" data-edit-bill="${bill.id}">Ubah</button>` : ''}
-          ${!bill.isPaid ? `<button type="button" class="btn-pay" data-pay-bill="${bill.id}">Bayar</button>` : ''}
         </div>
       </div>
     `;
@@ -206,7 +303,10 @@
 
   function bindBillActions(root) {
     root.querySelectorAll('[data-pay-bill]').forEach((b) =>
-      b.addEventListener('click', () => openPayBillModal(Number(b.dataset.payBill)))
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPayBillModal(Number(b.dataset.payBill));
+      })
     );
     root.querySelectorAll('[data-edit-bill]').forEach((b) =>
       b.addEventListener('click', () => openBillModal(Number(b.dataset.editBill)))
@@ -214,27 +314,31 @@
   }
 
   function renderTxRow(tx) {
-    let sign = '-';
+    let sign = '−';
     let cls = 'expense';
     if (tx.type === 'income') { sign = '+'; cls = 'income'; }
     else if (tx.type === 'transfer_in') { sign = '+'; cls = 'transfer'; }
-    else if (tx.type === 'transfer_out') { sign = '-'; cls = 'transfer'; }
-    else if (tx.type === 'adjust') { sign = tx.amount_idr >= 0 ? '+' : '-'; cls = 'adjust'; }
+    else if (tx.type === 'transfer_out') { sign = '−'; cls = 'transfer'; }
+    else if (tx.type === 'adjust') { sign = tx.amount_idr >= 0 ? '+' : '−'; cls = 'adjust'; }
 
-    const title = tx.note || CATEGORY_LABELS[tx.category] || 'Transaksi';
+    const catLabel = CATEGORY_LABELS[tx.category] || tx.category;
+    const accName = getAccountName(tx.account_code);
+    const title = tx.note || catLabel || 'Entry';
+    const subMeta =
+      catLabel.toLowerCase() === accName.toLowerCase()
+        ? `<span>${esc(accName)}</span>`
+        : `<span>${esc(catLabel)}</span><span class="dot-sep">&middot;</span><span>${esc(accName)}</span>`;
     const curSub =
       tx.currency_orig && tx.currency_orig !== 'IDR'
         ? `<span class="row-sub-amount">${esc(formatOrig(tx.amount_orig, tx.currency_orig))}</span>`
         : '';
 
     return `
-      <div class="row-card clickable" data-tx-id="${tx.id}">
+      <div class="ledger-row clickable" data-tx-id="${tx.id}">
+        <div class="row-icon ${tx.type === 'income' ? 'income' : ''}">${getCategoryIcon(tx.category, tx.type)}</div>
         <div class="row-main">
           <div class="row-title">${esc(title)}</div>
-          <div class="row-meta">
-            <span class="badge">${esc(ACCOUNT_LABELS[tx.account_code] || tx.account_code)}</span>
-            <span>${esc(CATEGORY_LABELS[tx.category] || tx.category)}</span>
-          </div>
+          <div class="row-sub">${subMeta}</div>
         </div>
         <div class="row-right">
           <div class="tx-amount ${cls}">${sign}${formatIdr(Math.abs(tx.amount_idr))}</div>
@@ -255,46 +359,84 @@
     ui.summary = s;
     ui.month = s.month;
 
-    const pill = document.getElementById('syncPill');
+    const syncEl = document.getElementById('syncStatus');
+    const syncLabel = document.getElementById('syncLabel');
+    const settingsSync = document.getElementById('settingsSyncStatus');
     if (store.mode === 'telegram_cloud') {
-      pill.textContent = 'Cloud Telegram';
-      pill.classList.add('cloud');
+      syncLabel.textContent = 'Cloud synced';
+      syncEl.classList.add('cloud');
+      settingsSync.textContent = 'Telegram Cloud';
     } else {
-      pill.textContent = 'Mode Browser';
-      pill.classList.remove('cloud');
+      syncLabel.textContent = 'Local preview';
+      syncEl.classList.remove('cloud');
+      settingsSync.textContent = 'Local browser';
     }
 
-    // Home
-    document.getElementById('currentMonthLabel').textContent = formatMonthLabel(s.month);
-    document.getElementById('totalBalance').textContent = formatIdr(s.totalBalanceIdr);
+    // Overview Hero
+    const monthLabel = formatMonthLabel(s.month);
+    document.getElementById('currentMonthLabel').textContent = monthLabel;
+    document.getElementById('totalBalance').innerHTML = formatHeroIdr(s.totalBalanceIdr);
+
+    const deltaEl = document.getElementById('heroDelta');
+    deltaEl.classList.remove('pos', 'neg');
+    if (s.monthIncomeIdr > 0 || s.monthExpenseIdr > 0) {
+      const net = s.monthNetIdr;
+      if (net > 0) {
+        deltaEl.textContent = `${formatIdr(net, true)} net in ${monthLabel}`;
+        deltaEl.classList.add('pos');
+      } else if (net < 0) {
+        deltaEl.textContent = `${formatIdr(net, true)} net in ${monthLabel}`;
+        deltaEl.classList.add('neg');
+      } else {
+        deltaEl.textContent = `Break-even in ${monthLabel}`;
+      }
+    } else {
+      deltaEl.textContent = `No cashflow in ${monthLabel}`;
+    }
+
+    // Cashflow card
     document.getElementById('monthIncome').textContent = formatIdr(s.monthIncomeIdr);
     document.getElementById('monthExpense').textContent = formatIdr(s.monthExpenseIdr);
 
     const ratioFill = document.getElementById('ratioFill');
     const ratioCaption = document.getElementById('ratioCaption');
+    const ratioPct = document.getElementById('ratioPct');
+    ratioFill.classList.remove('over');
+
     if (s.monthIncomeIdr > 0) {
-      const pct = Math.min(100, Math.round((s.monthExpenseIdr / s.monthIncomeIdr) * 100));
-      ratioFill.style.width = `${pct}%`;
-      ratioCaption.textContent =
-        s.monthNetIdr >= 0
-          ? `Surplus ${formatIdr(s.monthNetIdr)} (${pct}% pemasukan terpakai)`
-          : `Defisit ${formatIdr(Math.abs(s.monthNetIdr))} bulan ini`;
+      const rawPct = Math.round((s.monthExpenseIdr / s.monthIncomeIdr) * 100);
+      ratioFill.style.width = `${Math.min(100, rawPct)}%`;
+      if (s.monthNetIdr >= 0) {
+        ratioCaption.textContent = `${formatIdr(s.monthNetIdr)} saved this month`;
+        ratioPct.textContent = `${rawPct}% spent`;
+      } else {
+        ratioFill.classList.add('over');
+        ratioCaption.textContent = `${formatIdr(Math.abs(s.monthNetIdr))} over monthly inflow`;
+        ratioPct.textContent = `${rawPct}%`;
+      }
     } else if (s.monthExpenseIdr > 0) {
       ratioFill.style.width = '100%';
-      ratioCaption.textContent = 'Belum ada pemasukan tercatat bulan ini';
+      ratioFill.classList.add('over');
+      ratioCaption.textContent = 'No inflow logged this month';
+      ratioPct.textContent = '';
     } else {
       ratioFill.style.width = '0%';
-      ratioCaption.textContent = 'Belum ada arus kas bulan ini';
+      ratioCaption.textContent = `No activity in ${monthLabel}`;
+      ratioPct.textContent = '';
     }
 
+    // Accounts 2x2
     const accGrid = document.getElementById('accountsGrid');
     accGrid.innerHTML = s.accounts
       .map(
         (acc) => `
           <button type="button" class="account-card" data-acc="${esc(acc.code)}">
             <div class="acc-top">
-              <span class="acc-dot" style="background:${esc(acc.color)}"></span>
-              <span class="acc-name">${esc(acc.name)}</span>
+              <div class="acc-name-row">
+                <span class="acc-pip" style="background:${esc(acc.color)}"></span>
+                <span class="acc-name">${esc(acc.name)}</span>
+              </div>
+              ${acc.subtitle ? `<div class="acc-sub">${esc(acc.subtitle)}</div>` : ''}
             </div>
             <div class="acc-bal">${formatIdr(acc.balance_idr)}</div>
           </button>
@@ -305,60 +447,93 @@
       card.addEventListener('click', () => openAdjustModal(card.dataset.acc))
     );
 
+    // Upcoming Recurring
     const upEl = document.getElementById('upcomingBillsList');
-    upEl.innerHTML = s.upcomingBills.length
-      ? s.upcomingBills.slice(0, 4).map((b) => renderBillRow(b, true)).join('')
-      : `<div class="empty-box">Belum ada tagihan rutin aktif.<br/>Tambahkan Kost, Gym, atau Whoop di tab <strong>Rutin</strong>.</div>`;
-    bindBillActions(upEl);
+    if (s.upcomingBills.length) {
+      upEl.innerHTML = `<div class="ledger-group">${s.upcomingBills
+        .slice(0, 4)
+        .map((b) => renderBillRow(b, true))
+        .join('')}</div>`;
+      bindBillActions(upEl);
+    } else if (s.bills.length) {
+      upEl.innerHTML = `<div class="empty-box">All recurring plans are settled for this cycle.</div>`;
+    } else {
+      upEl.innerHTML = `<div class="empty-box">No recurring bills yet. Add rent, wellness, or subscriptions in <strong>Recurring</strong>.</div>`;
+    }
 
+    // Recent Activity
     const recEl = document.getElementById('recentTxList');
-    recEl.innerHTML = s.recentTransactions.length
-      ? s.recentTransactions.slice(0, 5).map(renderTxRow).join('')
-      : `<div class="empty-box">Belum ada transaksi. Ketuk <strong>Catat Keluar</strong> atau <strong>Catat Masuk</strong> di atas.</div>`;
-    bindTxClicks(recEl);
+    if (s.recentTransactions.length) {
+      recEl.innerHTML = `<div class="ledger-group">${s.recentTransactions
+        .slice(0, 5)
+        .map(renderTxRow)
+        .join('')}</div>`;
+      bindTxClicks(recEl);
+    } else {
+      recEl.innerHTML = `<div class="empty-box">No entries yet. Tap <strong>Spend</strong> or <strong>Income</strong> to log your first entry.</div>`;
+    }
 
-    // Bills tab
+    // Recurring tab
     const bs = s.billsSummary;
-    document.getElementById('combinedMonthlyTotal').textContent = formatIdr(bs.combinedMonthlyCommitmentIdr);
+    document.getElementById('combinedMonthlyTotal').innerHTML = formatHeroIdr(bs.combinedMonthlyCommitmentIdr);
     document.getElementById('monthlyBillCount').textContent = bs.monthlyCount;
     document.getElementById('monthlyBillSum').textContent = formatIdr(bs.monthlyFixedTotalIdr);
     document.getElementById('yearlyBillCount').textContent = bs.yearlyCount;
-    document.getElementById('yearlyBillSum').textContent = `${formatIdr(bs.yearlyFixedTotalIdr)}/thn`;
+    document.getElementById('yearlyBillSum').textContent = `${formatIdr(bs.yearlyFixedTotalIdr)}/yr`;
 
     const monthly = s.bills.filter((b) => b.cycle === 'monthly');
     const yearly = s.bills.filter((b) => b.cycle === 'yearly');
 
     const mEl = document.getElementById('monthlyBillsList');
-    mEl.innerHTML = monthly.length
-      ? monthly.map((b) => renderBillRow(b, false)).join('')
-      : `<div class="empty-box">Belum ada biaya bulanan (seperti Kost, Gym, atau langganan AI).</div>`;
-    bindBillActions(mEl);
+    if (monthly.length) {
+      mEl.innerHTML = `<div class="ledger-group">${monthly.map((b) => renderBillRow(b, false)).join('')}</div>`;
+      bindBillActions(mEl);
+    } else {
+      mEl.innerHTML = `<div class="empty-box">No monthly items yet (e.g. rent, gym, AI tools).</div>`;
+    }
 
     const yEl = document.getElementById('yearlyBillsList');
-    yEl.innerHTML = yearly.length
-      ? yearly.map((b) => renderBillRow(b, false)).join('')
-      : `<div class="empty-box">Belum ada biaya tahunan (seperti Whoop, domain, atau asuransi).</div>`;
-    bindBillActions(yEl);
+    if (yearly.length) {
+      yEl.innerHTML = `<div class="ledger-group">${yearly.map((b) => renderBillRow(b, false)).join('')}</div>`;
+      bindBillActions(yEl);
+    } else {
+      yEl.innerHTML = `<div class="empty-box">No annual plans yet (e.g. Whoop, domains, memberships).</div>`;
+    }
 
-    // History tab
-    document.getElementById('breakdownMonthTag').textContent = formatMonthLabel(s.month);
+    // Activity tab
+    document.getElementById('breakdownMonthTag').textContent = monthLabel;
+    document.getElementById('breakdownTotal').textContent = formatIdr(s.monthExpenseIdr);
+    const barEl = document.getElementById('breakdownBar');
     const bdEl = document.getElementById('categoryBreakdown');
+
     if (!s.categoryBreakdown.length) {
-      bdEl.innerHTML = `<div class="empty-box">Belum ada pengeluaran di bulan ini.</div>`;
+      barEl.classList.add('hidden');
+      barEl.innerHTML = '';
+      bdEl.innerHTML = `<div class="empty-box" style="border:none;padding:10px 0 4px;">No spending recorded in ${esc(monthLabel)}.</div>`;
     } else {
       const total = s.categoryBreakdown.reduce((acc, c) => acc + c.total_idr, 0) || 1;
-      const palette = ['#38BDF8', '#FB7185', '#A78BFA', '#FBBF24', '#34D399', '#60A5FA'];
-      bdEl.innerHTML = s.categoryBreakdown
-        .slice(0, 6)
+      const top = s.categoryBreakdown.slice(0, 6);
+      barEl.classList.remove('hidden');
+      barEl.innerHTML = top
         .map((c, idx) => {
-          const pct = Math.max(4, Math.round((c.total_idr / total) * 100));
+          const pct = Math.max(3, (c.total_idr / total) * 100);
+          return `<div class="stacked-seg" style="width:${pct}%;background:${BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length]}"></div>`;
+        })
+        .join('');
+
+      bdEl.innerHTML = top
+        .map((c, idx) => {
+          const pct = Math.round((c.total_idr / total) * 100);
           return `
-            <div class="bd-item">
-              <div class="bd-top">
+            <div class="bd-row">
+              <div class="bd-left">
+                <span class="bd-dot" style="background:${BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length]}"></span>
                 <span class="bd-name">${esc(CATEGORY_LABELS[c.category] || c.category)}</span>
-                <span class="bd-val">${formatIdr(c.total_idr)} (${Math.round((c.total_idr / total) * 100)}%)</span>
               </div>
-              <div class="bd-track"><div class="bd-bar" style="width:${pct}%;background:${palette[idx % palette.length]}"></div></div>
+              <div class="bd-right">
+                <span class="bd-pct">${pct}%</span>
+                <span class="bd-val">${formatIdr(c.total_idr)}</span>
+              </div>
             </div>
           `;
         })
@@ -368,7 +543,7 @@
     const items = store.getTransactions({ month: ui.month, type: ui.filterType, account: ui.filterAccount });
     const hEl = document.getElementById('historyList');
     if (!items.length) {
-      hEl.innerHTML = `<div class="empty-box">Belum ada transaksi sesuai filter ini.</div>`;
+      hEl.innerHTML = `<div class="empty-box">No transactions match this filter.</div>`;
     } else {
       const groups = new Map();
       for (const tx of items) {
@@ -377,7 +552,7 @@
       }
       let html = '';
       for (const [dateKey, list] of groups.entries()) {
-        html += `<div><div class="date-group-title">${esc(formatDateHeading(dateKey, s.today))}</div><div class="stack-list">${list
+        html += `<div><div class="date-group-title">${esc(formatDateHeading(dateKey, s.today))}</div><div class="ledger-group">${list
           .map(renderTxRow)
           .join('')}</div></div>`;
       }
@@ -392,16 +567,12 @@
     const mode = ui.txForm.type;
     document.querySelectorAll('#txTypeToggle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === mode));
 
-    const titles = { expense: 'Catat Pengeluaran', income: 'Catat Pemasukan', transfer: 'Transfer Antar Kantong' };
-    const btns = { expense: 'Simpan Pengeluaran', income: 'Simpan Pemasukan', transfer: 'Simpan Transfer' };
+    const titles = { expense: 'Record expense', income: 'Record income', transfer: 'Move funds' };
+    const btns = { expense: 'Record expense', income: 'Record income', transfer: 'Move funds' };
     document.getElementById('txModalTitle').textContent = titles[mode];
-    const sub = document.getElementById('txSubmitBtn');
-    sub.textContent = btns[mode];
-    sub.classList.remove('income-mode', 'expense-mode');
-    if (mode === 'income') sub.classList.add('income-mode');
-    if (mode === 'expense') sub.classList.add('expense-mode');
+    document.getElementById('txSubmitBtn').textContent = btns[mode];
 
-    document.getElementById('txAccountLabel').textContent = mode === 'transfer' ? 'Dari Kantong' : 'Kantong';
+    document.getElementById('txAccountLabel').textContent = mode === 'transfer' ? 'From account' : 'Account';
     document.getElementById('txToAccountWrap').classList.toggle('hidden', mode !== 'transfer');
     document.getElementById('txCategoryWrap').classList.toggle('hidden', mode === 'transfer');
 
@@ -419,14 +590,15 @@
 
     document.getElementById('txNoteInput').placeholder =
       mode === 'income'
-        ? 'Contoh: Gaji, Omzet warung, Proyek'
+        ? 'e.g. Monthly payroll, Store payout, Client retainer'
         : mode === 'transfer'
-        ? 'Contoh: Tarik profit warung ke personal'
-        : 'Contoh: Kopi, Makan siang, Kulakan';
+        ? 'e.g. Profit sweep to Personal'
+        : 'e.g. Matcha, Gym pass, Claude Pro';
   }
 
   function updateTxFxPreview() {
     const cur = ui.txForm.currency;
+    document.getElementById('txCurrencyPrefix').textContent = CURRENCY_PREFIX[cur] || cur;
     document.getElementById('txQuickChips').classList.toggle('hidden', cur !== 'IDR');
     const fxEl = document.getElementById('txFxPreview');
     if (cur === 'IDR') return fxEl.classList.add('hidden');
@@ -434,8 +606,8 @@
     const rate = store.meta.fx[cur] || 1;
     fxEl.textContent =
       amt > 0
-        ? `Estimasi kurs: ~${formatIdr(amt * rate)} (1 ${cur} = ${formatIdr(rate)})`
-        : `Kurs estimasi: 1 ${cur} = ${formatIdr(rate)}`;
+        ? `Estimated: ~${formatIdr(amt * rate)} (1 ${cur} = ${formatIdr(rate)})`
+        : `Rate: 1 ${cur} = ${formatIdr(rate)}`;
     fxEl.classList.remove('hidden');
   }
 
@@ -451,7 +623,7 @@
     syncTxModalMode();
     updateTxFxPreview();
     openModal('txModal');
-    setTimeout(() => document.getElementById('txAmountInput').focus(), 100);
+    setTimeout(() => document.getElementById('txAmountInput').focus(), 120);
   }
 
   function updateBillHint() {
@@ -464,10 +636,10 @@
     if (ui.billForm.cycle === 'yearly') {
       const perM = Math.round(idr / 12);
       hint.textContent =
-        cur !== 'IDR' ? `Estimasi: ~${formatIdr(idr)}/tahun (~${formatIdr(perM)}/bulan)` : `Setara ~${formatIdr(perM)}/bulan`;
+        cur !== 'IDR' ? `Est. ~${formatIdr(idr)}/yr (~${formatIdr(perM)}/mo)` : `Amortized ~${formatIdr(perM)}/mo`;
       hint.classList.remove('hidden');
     } else if (cur !== 'IDR') {
-      hint.textContent = `Estimasi: ~${formatIdr(idr)}/bulan (1 ${cur} = ${formatIdr(rate)})`;
+      hint.textContent = `Est. ~${formatIdr(idr)}/mo (1 ${cur} = ${formatIdr(rate)})`;
       hint.classList.remove('hidden');
     } else {
       hint.classList.add('hidden');
@@ -484,12 +656,13 @@
   function openBillModal(editId = null) {
     const bill = editId ? store.bills.find((b) => b.id === editId) : null;
     document.getElementById('billEditId').value = bill ? String(bill.id) : '';
-    document.getElementById('billModalTitle').textContent = bill ? 'Ubah Biaya Rutin' : 'Tambah Biaya Rutin';
+    document.getElementById('billModalTitle').textContent = bill ? 'Edit recurring' : 'Add recurring';
     document.getElementById('btnDeleteBill').classList.toggle('hidden', !bill);
 
+    const legacyCatMap = { kost: 'living', gym: 'wellness', langganan: 'subscriptions', ops: 'software', warung: 'business', lainnya: 'other' };
     ui.billForm.cycle = bill ? bill.cycle : 'monthly';
     ui.billForm.account = bill ? bill.account_code : 'personal';
-    ui.billForm.category = bill ? bill.category : 'langganan';
+    ui.billForm.category = bill ? (legacyCatMap[bill.category] || bill.category) : 'subscriptions';
 
     document.getElementById('billNameInput').value = bill ? bill.name : '';
     document.getElementById('billCurrencySelect').value = bill ? bill.currency_orig : 'IDR';
@@ -513,7 +686,7 @@
     document.getElementById('payBillId').value = String(bill.id);
     document.getElementById('payBillName').textContent = bill.name;
     document.getElementById('payBillOrig').textContent = `${formatOrig(bill.amount_orig, bill.currency_orig)} · ${
-      bill.cycle === 'yearly' ? 'Tahunan' : 'Bulanan'
+      bill.cycle === 'yearly' ? 'Annual' : 'Monthly'
     }`;
     document.getElementById('payBillIdrInput').value = Math.round(bill.estimated_idr).toLocaleString('id-ID');
     document.getElementById('payBillDateInput').value = (ui.summary && ui.summary.today) || '';
@@ -531,7 +704,7 @@
     const diffBox = document.getElementById('adjustDiffBox');
     if (!raw) return diffBox.classList.add('hidden');
     const diff = parseNumeric(raw, false) - cur;
-    diffBox.textContent = diff === 0 ? 'Saldo sudah sama persis.' : `Selisih penyesuaian: ${formatIdr(diff, true)}`;
+    diffBox.textContent = diff === 0 ? 'Matches recorded balance.' : `Adjustment variance: ${formatIdr(diff, true)}`;
     diffBox.classList.remove('hidden');
   }
 
@@ -556,20 +729,26 @@
     if (!tx) return;
     ui.selectedTxId = tx.id;
     const typeLabel = {
-      expense: 'Pengeluaran',
-      income: 'Pemasukan',
-      transfer_out: 'Transfer Keluar',
-      transfer_in: 'Transfer Masuk',
-      adjust: 'Penyesuaian Saldo',
+      expense: 'Outflow',
+      income: 'Inflow',
+      transfer_out: 'Transfer out',
+      transfer_in: 'Transfer in',
+      adjust: 'Reconciliation',
     }[tx.type] || tx.type;
+
+    const sign = tx.type === 'income' || tx.type === 'transfer_in' || (tx.type === 'adjust' && tx.amount_idr >= 0) ? '+' : '−';
+    const amtEl = document.getElementById('txDetailAmount');
+    amtEl.textContent = `${sign}${formatIdr(Math.abs(tx.amount_idr))}`;
+    amtEl.classList.toggle('income', tx.type === 'income');
+    document.getElementById('txDetailType').textContent = tx.note || typeLabel;
+
     const rows = [
-      ['Tipe', typeLabel],
-      ['Nominal', formatIdr(Math.abs(tx.amount_idr))],
-      ...(tx.currency_orig !== 'IDR' ? [['Mata Uang Asal', formatOrig(tx.amount_orig, tx.currency_orig)]] : []),
-      ['Kantong', ACCOUNT_LABELS[tx.account_code] || tx.account_code],
-      ['Kategori', CATEGORY_LABELS[tx.category] || tx.category],
-      ['Catatan', tx.note || '-'],
-      ['Tanggal', tx.tx_date],
+      ['Type', typeLabel],
+      ...(tx.currency_orig !== 'IDR' ? [['Original amount', formatOrig(tx.amount_orig, tx.currency_orig)]] : []),
+      ['Account', getAccountName(tx.account_code)],
+      ['Category', CATEGORY_LABELS[tx.category] || tx.category],
+      ['Description', tx.note || '—'],
+      ['Date', tx.tx_date],
     ];
     document.getElementById('txDetailBody').innerHTML = rows
       .map(([k, v]) => `<div class="detail-row"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
@@ -646,7 +825,7 @@
     e.preventDefault();
     const cur = ui.txForm.currency;
     const amount = parseNumeric(document.getElementById('txAmountInput').value, cur !== 'IDR');
-    if (amount <= 0) return showToast('Masukkan nominal lebih dari 0');
+    if (amount <= 0) return showToast('Enter an amount greater than 0');
     try {
       await store.addTransaction({
         type: ui.txForm.type,
@@ -661,7 +840,7 @@
       closeModal('txModal');
       haptic('success');
       renderAll();
-      showToast('Tersimpan di Cloud Telegram');
+      showToast(ui.txForm.type === 'transfer' ? 'Funds moved' : 'Entry saved');
     } catch (err) {
       showToast(err.message);
     }
@@ -686,7 +865,7 @@
     const editId = document.getElementById('billEditId').value;
     const cur = document.getElementById('billCurrencySelect').value;
     const amount = parseNumeric(document.getElementById('billAmountInput').value, cur !== 'IDR');
-    if (amount <= 0) return showToast('Masukkan nominal lebih dari 0');
+    if (amount <= 0) return showToast('Enter an amount greater than 0');
 
     const payload = {
       name: document.getElementById('billNameInput').value.trim(),
@@ -702,10 +881,10 @@
     try {
       if (editId) {
         await store.updateBill(Number(editId), payload);
-        showToast('Biaya rutin diperbarui');
+        showToast('Recurring item updated');
       } else {
         await store.addBill(payload);
-        showToast('Biaya rutin ditambahkan');
+        showToast('Recurring item added');
       }
       closeModal('billModal');
       haptic('success');
@@ -721,7 +900,7 @@
     await store.deleteBill(Number(editId));
     closeModal('billModal');
     renderAll();
-    showToast('Biaya rutin dihapus');
+    showToast('Recurring item removed');
   });
 
   document.getElementById('payBillIdrInput').addEventListener('input', (e) => formatIntegerInput(e.target));
@@ -729,7 +908,7 @@
     e.preventDefault();
     const billId = Number(document.getElementById('payBillId').value);
     const amountIdr = parseNumeric(document.getElementById('payBillIdrInput').value, false);
-    if (amountIdr <= 0) return showToast('Masukkan nominal Rupiah');
+    if (amountIdr <= 0) return showToast('Enter the IDR amount charged');
     try {
       await store.payBill(billId, {
         amount_idr: amountIdr,
@@ -739,7 +918,7 @@
       closeModal('payBillModal');
       haptic('success');
       renderAll();
-      showToast('Pembayaran tercatat');
+      showToast('Payment recorded');
     } catch (err) {
       showToast(err.message);
     }
@@ -756,7 +935,7 @@
     closeModal('adjustModal');
     haptic('success');
     renderAll();
-    showToast('Saldo disesuaikan');
+    showToast('Balance reconciled');
   });
 
   document.getElementById('btnConfirmDeleteTx').addEventListener('click', async () => {
@@ -765,7 +944,7 @@
     closeModal('txDetailModal');
     haptic('success');
     renderAll();
-    showToast('Transaksi dihapus & saldo dikembalikan');
+    showToast('Entry deleted & balance reverted');
   });
 
   document.getElementById('fxUsdInput').addEventListener('input', (e) => formatIntegerInput(e.target));
@@ -778,18 +957,18 @@
     });
     closeModal('settingsModal');
     renderAll();
-    showToast('Kurs diperbarui');
+    showToast('FX rates updated');
   });
 
   document.getElementById('btnExportBackup').addEventListener('click', async () => {
     const json = store.exportJson();
     try {
       await navigator.clipboard.writeText(json);
-      showToast('Backup JSON disalin ke clipboard');
+      showToast('Backup JSON copied');
     } catch {
       document.getElementById('importBox').classList.remove('hidden');
       document.getElementById('importTextarea').value = json;
-      showToast('Salin teks backup di kotak bawah');
+      showToast('Copy backup JSON below');
     }
   });
 
@@ -802,7 +981,7 @@
       await store.importJson(document.getElementById('importTextarea').value);
       closeModal('settingsModal');
       renderAll();
-      showToast('Backup berhasil dipulihkan');
+      showToast('Backup restored');
     } catch (err) {
       showToast(err.message);
     }
@@ -827,5 +1006,5 @@
   store
     .load()
     .then(() => renderAll())
-    .catch((err) => showToast(err.message || 'Gagal memuat data'));
+    .catch((err) => showToast(err.message || 'Failed to load data'));
 })();
