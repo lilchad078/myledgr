@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090F1E" />
+  <title>Ledger</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="10" fill="#132242" />
+            <rect x="8" y="9" width="14" height="5" rx="2.5" fill="#38BDF8" />
+            <rect x="8" y="16.5" width="20" height="5" rx="2.5" fill="#60A5FA" fill-opacity="0.7" />
+            <rect x="8" y="24" width="11" height="4" rx="2" fill="#22C55E" />
+            <circle cx="25" cy="26" r="3" fill="#38BDF8" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-row">
+            <h1 class="brand-title">Ledger</h1>
+            <span id="syncPill" class="sync-pill">Memuat...</span>
+          </div>
+          <div class="month-switcher">
+            <button id="btnPrevMonth" class="icon-mini" aria-label="Bulan sebelumnya">&#8249;</button>
+            <span id="currentMonthLabel">-</span>
+            <button id="btnNextMonth" class="icon-mini" aria-label="Bulan berikutnya">&#8250;</button>
+          </div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnOpenAdjust" class="btn-ghost-pill">Atur Saldo</button>
+        <button id="btnOpenSettings" class="btn-icon-pill" aria-label="Pengaturan">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Area -->
+    <main class="content">
+      <!-- TAB 1: RINGKASAN -->
+      <section id="tab-home" class="tab-panel active">
+        <div class="card hero-card">
+          <div class="hero-label">Total Saldo Semua Kantong</div>
+          <div id="totalBalance" class="hero-amount">Rp 0</div>
+
+          <div class="cashflow-row">
+            <div class="cashflow-pill income">
+              <span class="dot"></span>
+              <div>
+                <div class="cf-label">Masuk bulan ini</div>
+                <div id="monthIncome" class="cf-val">Rp 0</div>
+              </div>
+            </div>
+            <div class="cashflow-pill expense">
+              <span class="dot"></span>
+              <div>
+                <div class="cf-label">Keluar bulan ini</div>
+                <div id="monthExpense" class="cf-val">Rp 0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ratio-wrap">
+            <div class="ratio-bar">
+              <div id="ratioFill" class="ratio-fill" style="width: 0%"></div>
+            </div>
+            <div id="ratioCaption" class="ratio-caption">Belum ada arus kas bulan ini</div>
+          </div>
+        </div>
+
+        <!-- Primary Actions -->
+        <div class="action-grid">
+          <button id="btnQuickExpense" class="action-btn expense">
+            <span class="action-icon">&#8722;</span>
+            <span>Catat Keluar</span>
+          </button>
+          <button id="btnQuickIncome" class="action-btn income">
+            <span class="action-icon">+</span>
+            <span>Catat Masuk</span>
+          </button>
+        </div>
+
+        <button id="btnQuickTransfer" class="transfer-strip">
+          <span>&#8644; Pindah saldo antar kantong (Transfer)</span>
+          <span class="chevron">&#8250;</span>
+        </button>
+
+        <!-- Accounts Grid -->
+        <div class="section-head">
+          <h2>Kantong</h2>
+          <span class="section-hint">Ketuk untuk sesuaikan</span>
+        </div>
+        <div id="accountsGrid" class="accounts-grid"></div>
+
+        <!-- Upcoming Recurring Bills -->
+        <div class="section-head">
+          <h2>Tagihan Rutin Terdekat</h2>
+          <button class="text-link" data-jump="bills">Kelola &#8250;</button>
+        </div>
+        <div id="upcomingBillsList" class="stack-list"></div>
+
+        <!-- Recent Transactions -->
+        <div class="section-head">
+          <h2>Transaksi Terakhir</h2>
+          <button class="text-link" data-jump="history">Semua &#8250;</button>
+        </div>
+        <div id="recentTxList" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 2: RUTIN (BULANAN & TAHUNAN) -->
+      <section id="tab-bills" class="tab-panel">
+        <div class="card fixed-hero">
+          <div class="hero-label">Beban Tetap per Bulan</div>
+          <div id="combinedMonthlyTotal" class="hero-amount sm">Rp 0</div>
+          <div class="fixed-sub">Gabungan semua biaya bulanan + biaya tahunan dibagi 12</div>
+          <div class="fixed-split">
+            <div class="fixed-box">
+              <div class="fb-label">Bulanan (<span id="monthlyBillCount">0</span>)</div>
+              <div id="monthlyBillSum" class="fb-val">Rp 0</div>
+            </div>
+            <div class="fixed-box">
+              <div class="fb-label">Tahunan (<span id="yearlyBillCount">0</span>)</div>
+              <div id="yearlyBillSum" class="fb-val">Rp 0/thn</div>
+            </div>
+          </div>
+        </div>
+
+        <button id="btnAddBill" class="btn-primary full">+ Tambah Biaya Bulanan / Tahunan</button>
+
+        <div class="section-head">
+          <h2>Biaya Bulanan</h2>
+          <span class="section-hint">Kost, gym, langganan</span>
+        </div>
+        <div id="monthlyBillsList" class="stack-list"></div>
+
+        <div class="section-head">
+          <h2>Biaya Tahunan</h2>
+          <span class="section-hint">Whoop, domain, tahunan</span>
+        </div>
+        <div id="yearlyBillsList" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 3: RIWAYAT -->
+      <section id="tab-history" class="tab-panel">
+        <div class="card breakdown-card">
+          <div class="section-head tight">
+            <h2>Pengeluaran per Kategori</h2>
+            <span id="breakdownMonthTag" class="section-hint"></span>
+          </div>
+          <div id="categoryBreakdown" class="breakdown-list"></div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="pill-row" id="typeFilters">
+            <button class="chip active" data-type="all">Semua</button>
+            <button class="chip" data-type="expense">Keluar</button>
+            <button class="chip" data-type="income">Masuk</button>
+            <button class="chip" data-type="transfer">Transfer</button>
+          </div>
+          <div class="pill-row" id="accountFilters">
+            <button class="chip active" data-account="all">Semua Kantong</button>
+            <button class="chip" data-account="personal">Personal</button>
+            <button class="chip" data-account="warung">Warung</button>
+            <button class="chip" data-account="ops">Ops</button>
+            <button class="chip" data-account="bot">Bot</button>
+          </div>
+        </div>
+
+        <div id="historyList" class="history-groups"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav class="tabbar" aria-label="Navigasi utama">
+      <button class="tab-btn active" data-tab="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="8" height="8" rx="2" />
+          <rect x="13" y="3" width="8" height="5" rx="2" />
+          <rect x="13" y="10" width="8" height="11" rx="2" />
+          <rect x="3" y="13" width="8" height="8" rx="2" />
+        </svg>
+        <span>Ringkasan</span>
+      </button>
+      <button class="tab-btn" data-tab="bills">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="4" width="18" height="18" rx="3" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+          <path d="M9 15l2 2 4-4" />
+        </svg>
+        <span>Rutin</span>
+      </button>
+      <button class="tab-btn" data-tab="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 6h16M4 12h16M4 18h10" />
+        </svg>
+        <span>Riwayat</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: ADD TRANSACTION -->
+  <div id="txModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="txModalTitle">Catat Transaksi</h3>
+        <button class="close-btn" data-close="txModal">&times;</button>
+      </div>
+
+      <div class="segmented" id="txTypeToggle">
+        <button type="button" class="seg-btn active" data-val="expense">Keluar</button>
+        <button type="button" class="seg-btn" data-val="income">Masuk</button>
+        <button type="button" class="seg-btn" data-val="transfer">Transfer</button>
+      </div>
+
+      <form id="txForm" class="sheet-form">
+        <div class="amount-box">
+          <div class="currency-pills" id="txCurrencyToggle">
+            <button type="button" class="cur-btn active" data-cur="IDR">IDR</button>
+            <button type="button" class="cur-btn" data-cur="USD">USD</button>
+            <button type="button" class="cur-btn" data-cur="SGD">SGD</button>
+          </div>
+          <input
+            id="txAmountInput"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="0"
+            class="amount-input"
+            required
+          />
+          <div id="txQuickChips" class="quick-chips">
+            <button type="button" data-add="10000">+10rb</button>
+            <button type="button" data-add="25000">+25rb</button>
+            <button type="button" data-add="50000">+50rb</button>
+            <button type="button" data-add="100000">+100rb</button>
+          </div>
+          <div id="txFxPreview" class="fx-preview hidden"></div>
+        </div>
+
+        <div class="field">
+          <label for="txNoteInput">Catatan</label>
+          <input id="txNoteInput" type="text" placeholder="Contoh: Kopi, Gaji, Setoran warung" />
+        </div>
+
+        <div class="field">
+          <label id="txAccountLabel">Kantong</label>
+          <div id="txAccountPills" class="pill-grid"></div>
+        </div>
+
+        <div id="txToAccountWrap" class="field hidden">
+          <label>Ke Kantong</label>
+          <div id="txToAccountPills" class="pill-grid"></div>
+        </div>
+
+        <div id="txCategoryWrap" class="field">
+          <label>Kategori</label>
+          <div id="txCategoryPills" class="pill-wrap"></div>
+        </div>
+
+        <div class="field">
+          <label for="txDateInput">Tanggal</label>
+          <input id="txDateInput" type="date" />
+        </div>
+
+        <button type="submit" id="txSubmitBtn" class="btn-primary full">Simpan Pengeluaran</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD / EDIT RECURRING BILL -->
+  <div id="billModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="billModalTitle">Tambah Biaya Rutin</h3>
+        <button class="close-btn" data-close="billModal">&times;</button>
+      </div>
+
+      <form id="billForm" class="sheet-form">
+        <input type="hidden" id="billEditId" value="" />
+
+        <div class="segmented" id="billCycleToggle">
+          <button type="button" class="seg-btn active" data-val="monthly">Bulanan</button>
+          <button type="button" class="seg-btn" data-val="yearly">Tahunan</button>
+        </div>
+
+        <div class="field">
+          <label for="billNameInput">Nama Biaya</label>
+          <input id="billNameInput" type="text" placeholder="Contoh: Kost, Gym, Whoop, Gemini" required />
+        </div>
+
+        <div class="field-row">
+          <div class="field grow">
+            <label for="billAmountInput">Nominal</label>
+            <input id="billAmountInput" type="text" inputmode="decimal" placeholder="2.000.000" required />
+          </div>
+          <div class="field w-cur">
+            <label for="billCurrencySelect">Mata Uang</label>
+            <select id="billCurrencySelect">
+              <option value="IDR">IDR</option>
+              <option value="USD">USD</option>
+              <option value="SGD">SGD</option>
+            </select>
+          </div>
+        </div>
+        <div id="billEstimateHint" class="fx-preview hidden"></div>
+
+        <div class="field-row">
+          <div class="field grow">
+            <label for="billDayInput">Tanggal Jatuh Tempo</label>
+            <input id="billDayInput" type="number" min="1" max="31" value="1" required />
+          </div>
+          <div id="billMonthWrap" class="field grow hidden">
+            <label for="billMonthSelect">Bulan (Tahunan)</label>
+            <select id="billMonthSelect">
+              <option value="1">Januari</option>
+              <option value="2">Februari</option>
+              <option value="3">Maret</option>
+              <option value="4">April</option>
+              <option value="5">Mei</option>
+              <option value="6">Juni</option>
+              <option value="7">Juli</option>
+              <option value="8">Agustus</option>
+              <option value="9">September</option>
+              <option value="10">Oktober</option>
+              <option value="11">November</option>
+              <option value="12">Desember</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Ambil dari Kantong</label>
+          <div id="billAccountPills" class="pill-grid"></div>
+        </div>
+
+        <div class="field">
+          <label>Kategori</label>
+          <div id="billCategoryPills" class="pill-wrap"></div>
+        </div>
+
+        <div class="sheet-actions">
+          <button type="button" id="btnDeleteBill" class="btn-danger hidden">Hapus</button>
+          <button type="submit" class="btn-primary grow">Simpan Biaya Rutin</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PAY BILL CONFIRM -->
+  <div id="payBillModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Catat Pembayaran</h3>
+        <button class="close-btn" data-close="payBillModal">&times;</button>
+      </div>
+
+      <form id="payBillForm" class="sheet-form">
+        <input type="hidden" id="payBillId" value="" />
+        <div class="pay-bill-banner">
+          <div id="payBillName" class="pb-name">-</div>
+          <div id="payBillOrig" class="pb-orig">-</div>
+        </div>
+
+        <div class="field">
+          <label for="payBillIdrInput">Nominal Rupiah yang Dibayar</label>
+          <input id="payBillIdrInput" type="text" inputmode="numeric" required />
+          <div class="field-help">Bisa diubah sesuai angka pasti di mutasi bank atau kartu.</div>
+        </div>
+
+        <div class="field">
+          <label>Potong dari Kantong</label>
+          <div id="payBillAccountPills" class="pill-grid"></div>
+        </div>
+
+        <div class="field">
+          <label for="payBillDateInput">Tanggal Bayar</label>
+          <input id="payBillDateInput" type="date" />
+        </div>
+
+        <button type="submit" class="btn-primary full">Konfirmasi Sudah Bayar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ADJUST BALANCE -->
+  <div id="adjustModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Sesuaikan Saldo</h3>
+        <button class="close-btn" data-close="adjustModal">&times;</button>
+      </div>
+
+      <form id="adjustForm" class="sheet-form">
+        <div class="field">
+          <label>Pilih Kantong</label>
+          <div id="adjustAccountPills" class="pill-grid"></div>
+        </div>
+
+        <div class="adjust-current">
+          <span>Saldo tercatat saat ini</span>
+          <strong id="adjustCurrentVal">Rp 0</strong>
+        </div>
+
+        <div class="field">
+          <label for="adjustActualInput">Saldo Asli Sekarang (IDR)</label>
+          <input id="adjustActualInput" type="text" inputmode="numeric" placeholder="0" required />
+        </div>
+
+        <div id="adjustDiffBox" class="adjust-diff hidden"></div>
+
+        <button type="submit" class="btn-primary full">Simpan Saldo Baru</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: TRANSACTION DETAIL / DELETE -->
+  <div id="txDetailModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Detail Transaksi</h3>
+        <button class="close-btn" data-close="txDetailModal">&times;</button>
+      </div>
+      <div id="txDetailBody" class="detail-body"></div>
+      <div class="sheet-actions">
+        <button type="button" class="btn-secondary grow" data-close="txDetailModal">Tutup</button>
+        <button type="button" id="btnConfirmDeleteTx" class="btn-danger grow">Hapus Transaksi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: SETTINGS (FX & BACKUP) -->
+  <div id="settingsModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>Pengaturan &amp; Backup</h3>
+        <button class="close-btn" data-close="settingsModal">&times;</button>
+      </div>
+
+      <form id="fxForm" class="sheet-form">
+        <div class="field-row">
+          <div class="field grow">
+            <label for="fxUsdInput">Estimasi Kurs 1 USD (IDR)</label>
+            <input id="fxUsdInput" type="text" inputmode="numeric" />
+          </div>
+          <div class="field grow">
+            <label for="fxSgdInput">Estimasi Kurs 1 SGD (IDR)</label>
+            <input id="fxSgdInput" type="text" inputmode="numeric" />
+          </div>
+        </div>
+        <button type="submit" class="btn-primary full">Simpan Kurs</button>
+      </form>
+
+      <div class="divider"></div>
+
+      <div class="sheet-form">
+        <div class="field">
+          <label>Cadangan Data (JSON)</label>
+          <div class="field-help">Data utamamu otomatis tersimpan di Cloud Telegram milik akunmu. Pakai backup ini kalau mau salin cadangan manual.</div>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" id="btnExportBackup" class="btn-secondary grow">Salin Backup</button>
+          <button type="button" id="btnToggleImport" class="btn-secondary grow">Pulihkan Backup</button>
+        </div>
+        <div id="importBox" class="field hidden">
+          <textarea id="importTextarea" rows="4" placeholder="Tempel teks backup JSON di sini..."></textarea>
+          <button type="button" id="btnConfirmImport" class="btn-primary full">Impor &amp; Ganti Data</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./storage.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

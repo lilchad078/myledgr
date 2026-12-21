@@ -1,0 +1,649 @@
+(function (root) {
+  'use strict';
+
+  // Safe chunk size in UTF-8 bytes (Telegram CloudStorage limit is 4096 bytes per value)
+  const MAX_CHUNK_BYTES = 3200;
+  const DEFAULT_TZ = 'Asia/Makassar';
+
+  const DEFAULT_ACCOUNTS = [
+    { code: 'personal', name: 'Personal', color: '#38BDF8', balance_idr: 0 },
+    { code: 'warung', name: 'Warung', color: '#F59E0B', balance_idr: 0 },
+    { code: 'ops', name: 'Ops', color: '#A78BFA', balance_idr: 0 },
+    { code: 'bot', name: 'Bot', color: '#34D399', balance_idr: 0 },
+  ];
+
+  const DEFAULT_META = {
+    v: 1,
+    fx: { IDR: 1, USD: 16500, SGD: 12300 },
+    nextTxId: 1,
+    nextBillId: 1,
+    billChunks: 0,
+    txChunks: 0,
+  };
+
+  function getDateParts(date = new Date(), tz = DEFAULT_TZ) {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const map = {};
+    for (const p of fmt.formatToParts(date)) {
+      if (p.type !== 'literal') map[p.type] = p.value;
+    }
+    return {
+      year: Number(map.year),
+      month: Number(map.month),
+      day: Number(map.day),
+      isoDate: `${map.year}-${map.month}-${map.day}`,
+      yearMonth: `${map.year}-${map.month}`,
+    };
+  }
+
+  function daysInMonth(year, month) {
+    return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  }
+
+  function computeBillDue(bill, todayParts) {
+    const { year, month, day } = todayParts;
+    const todayUtc = Date.UTC(year, month - 1, day);
+
+    if (bill.cycle === 'yearly') {
+      const targetMonth = Math.min(12, Math.max(1, Number(bill.month_of_year) || 1));
+      const periodKey = String(year);
+      const isPaid = bill.last_paid_period === periodKey;
+      const targetYear = isPaid ? year + 1 : year;
+      const clampedDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(targetYear, targetMonth));
+      const dueUtc = Date.UTC(targetYear, targetMonth - 1, clampedDay);
+      const daysUntil = Math.round((dueUtc - todayUtc) / 86400000);
+      return {
+        periodKey,
+        isPaid,
+        dueDate: `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`,
+        daysUntil,
+        isOverdue: !isPaid && daysUntil < 0,
+      };
+    }
+
+    const periodKey = `${year}-${String(month).padStart(2, '0')}`;
+    const isPaid = bill.last_paid_period === periodKey;
+    let targetYear = year;
+    let targetMonth = month;
+    if (isPaid) {
+      targetMonth += 1;
+      if (targetMonth > 12) {
+        targetMonth = 1;
+        targetYear += 1;
+      }
+    }
+    const clampedDay = Math.min(Number(bill.day_of_month) || 1, daysInMonth(targetYear, targetMonth));
+    const dueUtc = Date.UTC(targetYear, targetMonth - 1, clampedDay);
+    const daysUntil = Math.round((dueUtc - todayUtc) / 86400000);
+    return {
+      periodKey,
+      isPaid,
+      dueDate: `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`,
+      daysUntil,
+      isOverdue: !isPaid && daysUntil < 0,
+    };
+  }
+
+  function splitUtf8Chunks(str, maxBytes = MAX_CHUNK_BYTES) {
+    if (!str) return [''];
+    const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+    const chunks = [];
+    let current = '';
+    let currentBytes = 0;
+
+    for (const ch of str) {
+      const b = encoder ? encoder.encode(ch).length : Buffer.byteLength(ch, 'utf8');
+      if (currentBytes + b > maxBytes && current.length > 0) {
+        chunks.push(current);
+        current = ch;
+        currentBytes = b;
+      } else {
+        current += ch;
+        currentBytes += b;
+      }
+    }
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+  }
+
+  function createKvAdapter(customAdapter) {
+    if (customAdapter) return customAdapter;
+
+    const tg = root.Telegram && root.Telegram.WebApp;
+    const hasCloud =
+      tg &&
+      tg.CloudStorage &&
+      typeof tg.CloudStorage.getItems === 'function' &&
+      (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.9'));
+
+    if (hasCloud) {
+      const cs = tg.CloudStorage;
+      return {
+        mode: 'telegram_cloud',
+        getItems(keys) {
+          return new Promise((resolve, reject) => {
+            if (!keys.length) return resolve({});
+            cs.getItems(keys, (err, values) => (err ? reject(new Error(String(err))) : resolve(values || {})));
+          });
+        },
+        setItem(key, value) {
+          return new Promise((resolve, reject) => {
+            cs.setItem(key, value, (err) => (err ? reject(new Error(String(err))) : resolve(true)));
+          });
+        },
+        removeItems(keys) {
+          return new Promise((resolve, reject) => {
+            if (!keys.length) return resolve(true);
+            cs.removeItems(keys, (err) => (err ? reject(new Error(String(err))) : resolve(true)));
+          });
+        },
+      };
+    }
+
+    // Fallback: browser localStorage
+    const store = root.localStorage;
+    return {
+      mode: 'browser_local',
+      async getItems(keys) {
+        const out = {};
+        for (const k of keys) {
+          const v = store ? store.getItem(k) : null;
+          if (v !== null && v !== undefined) out[k] = v;
+        }
+        return out;
+      },
+      async setItem(key, value) {
+        if (store) store.setItem(key, value);
+        return true;
+      },
+      async removeItems(keys) {
+        if (store) keys.forEach((k) => store.removeItem(k));
+        return true;
+      },
+    };
+  }
+
+  class LedgerStore {
+    constructor(customAdapter) {
+      this.kv = createKvAdapter(customAdapter);
+      this.meta = JSON.parse(JSON.stringify(DEFAULT_META));
+      this.accounts = JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS));
+      this.bills = [];
+      this.transactions = [];
+      this.loaded = false;
+    }
+
+    get mode() {
+      return this.kv.mode;
+    }
+
+    async load() {
+      const base = await this.kv.getItems(['ledger_meta', 'ledger_accounts']);
+      if (base.ledger_meta) {
+        try {
+          const parsed = JSON.parse(base.ledger_meta);
+          this.meta = {
+            ...DEFAULT_META,
+            ...parsed,
+            fx: { ...DEFAULT_META.fx, ...(parsed.fx || {}) },
+          };
+        } catch {}
+      }
+      if (base.ledger_accounts) {
+        try {
+          const parsedAcc = JSON.parse(base.ledger_accounts);
+          if (Array.isArray(parsedAcc) && parsedAcc.length) {
+            this.accounts = parsedAcc;
+          }
+        } catch {}
+      }
+
+      const chunkKeys = [];
+      for (let i = 0; i < (this.meta.billChunks || 0); i++) chunkKeys.push(`ledger_bills_${i}`);
+      for (let i = 0; i < (this.meta.txChunks || 0); i++) chunkKeys.push(`ledger_tx_${i}`);
+
+      if (chunkKeys.length) {
+        const values = await this.kv.getItems(chunkKeys);
+        if (this.meta.billChunks > 0) {
+          let rawBills = '';
+          for (let i = 0; i < this.meta.billChunks; i++) rawBills += values[`ledger_bills_${i}`] || '';
+          try {
+            this.bills = rawBills ? JSON.parse(rawBills) : [];
+          } catch {
+            this.bills = [];
+          }
+        }
+        if (this.meta.txChunks > 0) {
+          let rawTx = '';
+          for (let i = 0; i < this.meta.txChunks; i++) rawTx += values[`ledger_tx_${i}`] || '';
+          try {
+            this.transactions = rawTx ? JSON.parse(rawTx) : [];
+          } catch {
+            this.transactions = [];
+          }
+        }
+      }
+
+      this.loaded = true;
+      return this.getSummary();
+    }
+
+    async _writeChunked(prefix, data, prevCount) {
+      const serialized = JSON.stringify(data);
+      const chunks = splitUtf8Chunks(serialized, MAX_CHUNK_BYTES);
+      for (let i = 0; i < chunks.length; i++) {
+        await this.kv.setItem(`${prefix}_${i}`, chunks[i]);
+      }
+      if (prevCount > chunks.length) {
+        const stale = [];
+        for (let i = chunks.length; i < prevCount; i++) stale.push(`${prefix}_${i}`);
+        await this.kv.removeItems(stale);
+      }
+      return chunks.length;
+    }
+
+    async save({ saveAccounts = true, saveBills = true, saveTx = true } = {}) {
+      if (saveAccounts) {
+        await this.kv.setItem('ledger_accounts', JSON.stringify(this.accounts));
+      }
+      if (saveBills) {
+        this.meta.billChunks = await this._writeChunked('ledger_bills', this.bills, this.meta.billChunks || 0);
+      }
+      if (saveTx) {
+        this.meta.txChunks = await this._writeChunked('ledger_tx', this.transactions, this.meta.txChunks || 0);
+      }
+      await this.kv.setItem('ledger_meta', JSON.stringify(this.meta));
+    }
+
+    getAccount(code) {
+      const acc = this.accounts.find((a) => a.code === code);
+      if (!acc) throw new Error(`Kantong tidak ditemukan: ${code}`);
+      return acc;
+    }
+
+    toIdr(amountOrig, currency, customFx) {
+      const cur = (currency || 'IDR').toUpperCase();
+      if (cur === 'IDR') return { fxRate: 1, amountIdr: Math.round(Number(amountOrig)) };
+      const rate = customFx && Number(customFx) > 0 ? Number(customFx) : Number(this.meta.fx[cur]) || 1;
+      return { fxRate: rate, amountIdr: Math.round(Number(amountOrig) * rate) };
+    }
+
+    async addTransaction({
+      type,
+      amount_orig,
+      currency_orig = 'IDR',
+      amount_idr,
+      account_code = 'personal',
+      to_account_code,
+      category,
+      note = '',
+      bill_id = null,
+      tx_date,
+    }) {
+      const today = getDateParts();
+      const effectiveDate = tx_date && /^\d{4}-\d{2}-\d{2}$/.test(tx_date) ? tx_date : today.isoDate;
+      const cleanOrig = Number(amount_orig);
+      if (!Number.isFinite(cleanOrig) || cleanOrig <= 0) throw new Error('Nominal harus lebih dari 0');
+
+      const cur = String(currency_orig || 'IDR').toUpperCase();
+      let finalIdr;
+      let finalFxRate;
+      if (amount_idr !== undefined && amount_idr !== null && Number(amount_idr) > 0) {
+        finalIdr = Math.round(Number(amount_idr));
+        finalFxRate = cur === 'IDR' ? 1 : Number((finalIdr / cleanOrig).toFixed(2));
+      } else {
+        const conv = this.toIdr(cleanOrig, cur);
+        finalIdr = conv.amountIdr;
+        finalFxRate = conv.fxRate;
+      }
+
+      const now = new Date().toISOString();
+
+      if (type === 'transfer') {
+        if (!to_account_code || to_account_code === account_code) {
+          throw new Error('Pilih kantong tujuan yang berbeda');
+        }
+        const fromAcc = this.getAccount(account_code);
+        const toAcc = this.getAccount(to_account_code);
+        const groupId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const cleanNote = note.trim() || `Transfer ${fromAcc.name} -> ${toAcc.name}`;
+
+        const outTx = {
+          id: this.meta.nextTxId++,
+          type: 'transfer_out',
+          amount_orig: cleanOrig,
+          currency_orig: cur,
+          fx_rate: finalFxRate,
+          amount_idr: finalIdr,
+          account_code,
+          category: 'transfer',
+          note: cleanNote,
+          bill_id: null,
+          transfer_group_id: groupId,
+          is_adjust: 0,
+          tx_date: effectiveDate,
+          created_at: now,
+        };
+        const inTx = {
+          ...outTx,
+          id: this.meta.nextTxId++,
+          type: 'transfer_in',
+          account_code: to_account_code,
+        };
+
+        this.transactions.unshift(inTx, outTx);
+        fromAcc.balance_idr -= finalIdr;
+        toAcc.balance_idr += finalIdr;
+        await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
+        return outTx;
+      }
+
+      if (!['expense', 'income'].includes(type)) throw new Error('Tipe transaksi tidak valid');
+      const acc = this.getAccount(account_code);
+      const tx = {
+        id: this.meta.nextTxId++,
+        type,
+        amount_orig: cleanOrig,
+        currency_orig: cur,
+        fx_rate: finalFxRate,
+        amount_idr: finalIdr,
+        account_code,
+        category: (category || (type === 'income' ? 'pemasukan' : 'lainnya')).trim(),
+        note: note.trim(),
+        bill_id,
+        transfer_group_id: null,
+        is_adjust: 0,
+        tx_date: effectiveDate,
+        created_at: now,
+      };
+
+      this.transactions.unshift(tx);
+      acc.balance_idr += type === 'income' ? finalIdr : -finalIdr;
+      await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
+      return tx;
+    }
+
+    async deleteTransaction(id) {
+      const txId = Number(id);
+      const tx = this.transactions.find((t) => t.id === txId);
+      if (!tx) throw new Error('Transaksi tidak ditemukan');
+
+      let billTouched = false;
+      if (tx.transfer_group_id) {
+        const pair = this.transactions.filter((t) => t.transfer_group_id === tx.transfer_group_id);
+        for (const item of pair) {
+          const acc = this.getAccount(item.account_code);
+          acc.balance_idr += item.type === 'transfer_in' ? -item.amount_idr : item.amount_idr;
+        }
+        this.transactions = this.transactions.filter((t) => t.transfer_group_id !== tx.transfer_group_id);
+      } else {
+        const acc = this.getAccount(tx.account_code);
+        if (tx.type === 'income') acc.balance_idr -= tx.amount_idr;
+        else if (tx.type === 'expense') acc.balance_idr += tx.amount_idr;
+        else if (tx.type === 'adjust') acc.balance_idr -= tx.amount_idr;
+
+        this.transactions = this.transactions.filter((t) => t.id !== txId);
+
+        if (tx.bill_id) {
+          const bill = this.bills.find((b) => b.id === tx.bill_id);
+          if (bill) {
+            const txPeriod = bill.cycle === 'yearly' ? tx.tx_date.slice(0, 4) : tx.tx_date.slice(0, 7);
+            if (bill.last_paid_period === txPeriod) {
+              bill.last_paid_period = null;
+              billTouched = true;
+            }
+          }
+        }
+      }
+
+      await this.save({ saveAccounts: true, saveBills: billTouched, saveTx: true });
+      return true;
+    }
+
+    async adjustBalance({ account_code, actual_balance_idr, note = 'Sesuaikan saldo' }) {
+      const acc = this.getAccount(account_code);
+      const actual = Math.round(Number(actual_balance_idr));
+      if (!Number.isFinite(actual)) throw new Error('Saldo tidak valid');
+      const diff = actual - Number(acc.balance_idr);
+      if (diff === 0) return { adjusted: false, diff: 0 };
+
+      const today = getDateParts();
+      this.transactions.unshift({
+        id: this.meta.nextTxId++,
+        type: 'adjust',
+        amount_orig: diff,
+        currency_orig: 'IDR',
+        fx_rate: 1,
+        amount_idr: diff,
+        account_code,
+        category: 'penyesuaian',
+        note: note.trim() || 'Sesuaikan saldo',
+        bill_id: null,
+        transfer_group_id: null,
+        is_adjust: 1,
+        tx_date: today.isoDate,
+        created_at: new Date().toISOString(),
+      });
+      acc.balance_idr = actual;
+      await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
+      return { adjusted: true, diff };
+    }
+
+    getBills() {
+      const today = getDateParts();
+      const fx = this.meta.fx;
+      return this.bills
+        .map((bill) => {
+          const rate = fx[bill.currency_orig] || 1;
+          const estimated_idr = Math.round(Number(bill.amount_orig) * rate);
+          const monthly_equivalent_idr =
+            bill.cycle === 'yearly' ? Math.round(estimated_idr / 12) : estimated_idr;
+          return {
+            ...bill,
+            estimated_idr,
+            monthly_equivalent_idr,
+            ...computeBillDue(bill, today),
+          };
+        })
+        .sort((a, b) => (a.cycle === b.cycle ? a.day_of_month - b.day_of_month : a.cycle === 'monthly' ? -1 : 1));
+    }
+
+    async addBill({
+      name,
+      amount_orig,
+      currency_orig = 'IDR',
+      cycle = 'monthly',
+      day_of_month = 1,
+      month_of_year = null,
+      account_code = 'personal',
+      category = 'langganan',
+    }) {
+      if (!name || !name.trim()) throw new Error('Nama biaya wajib diisi');
+      const amt = Number(amount_orig);
+      if (!Number.isFinite(amt) || amt <= 0) throw new Error('Nominal harus > 0');
+      this.getAccount(account_code);
+
+      const bill = {
+        id: this.meta.nextBillId++,
+        name: name.trim(),
+        amount_orig: amt,
+        currency_orig: String(currency_orig || 'IDR').toUpperCase(),
+        cycle: cycle === 'yearly' ? 'yearly' : 'monthly',
+        day_of_month: Math.min(31, Math.max(1, Math.round(Number(day_of_month) || 1))),
+        month_of_year:
+          cycle === 'yearly' ? Math.min(12, Math.max(1, Math.round(Number(month_of_year) || 1))) : null,
+        account_code,
+        category: category || 'langganan',
+        last_paid_period: null,
+        created_at: new Date().toISOString(),
+      };
+      this.bills.push(bill);
+      await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
+      return bill;
+    }
+
+    async updateBill(id, fields) {
+      const bill = this.bills.find((b) => b.id === Number(id));
+      if (!bill) throw new Error('Tagihan tidak ditemukan');
+      if (fields.name !== undefined) bill.name = String(fields.name).trim();
+      if (fields.amount_orig !== undefined) bill.amount_orig = Number(fields.amount_orig);
+      if (fields.currency_orig !== undefined) bill.currency_orig = String(fields.currency_orig).toUpperCase();
+      if (fields.cycle !== undefined) bill.cycle = fields.cycle === 'yearly' ? 'yearly' : 'monthly';
+      if (fields.day_of_month !== undefined) {
+        bill.day_of_month = Math.min(31, Math.max(1, Math.round(Number(fields.day_of_month) || 1)));
+      }
+      bill.month_of_year =
+        bill.cycle === 'yearly'
+          ? Math.min(12, Math.max(1, Math.round(Number(fields.month_of_year ?? bill.month_of_year ?? 1))))
+          : null;
+      if (fields.account_code !== undefined) {
+        this.getAccount(fields.account_code);
+        bill.account_code = fields.account_code;
+      }
+      if (fields.category !== undefined) bill.category = fields.category;
+
+      await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
+      return bill;
+    }
+
+    async deleteBill(id) {
+      this.bills = this.bills.filter((b) => b.id !== Number(id));
+      await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
+    }
+
+    async payBill(id, { amount_idr, account_code, tx_date } = {}) {
+      const bill = this.bills.find((b) => b.id === Number(id));
+      if (!bill) throw new Error('Tagihan tidak ditemukan');
+      const today = getDateParts();
+      const due = computeBillDue(bill, today);
+
+      const tx = await this.addTransaction({
+        type: 'expense',
+        amount_orig: bill.amount_orig,
+        currency_orig: bill.currency_orig,
+        amount_idr: amount_idr ? Math.round(Number(amount_idr)) : undefined,
+        account_code: account_code || bill.account_code,
+        category: bill.category || 'langganan',
+        note: `${bill.name} (${bill.cycle === 'yearly' ? 'Tahunan' : 'Bulanan'})`,
+        bill_id: bill.id,
+        tx_date: tx_date || today.isoDate,
+      });
+
+      bill.last_paid_period = due.periodKey;
+      await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
+      return tx;
+    }
+
+    async updateFxRates({ USD, SGD }) {
+      if (USD && Number(USD) > 0) this.meta.fx.USD = Math.round(Number(USD));
+      if (SGD && Number(SGD) > 0) this.meta.fx.SGD = Math.round(Number(SGD));
+      await this.save({ saveAccounts: false, saveBills: false, saveTx: false });
+    }
+
+    getTransactions({ month, type = 'all', account = 'all' } = {}) {
+      return this.transactions
+        .filter((tx) => {
+          if (month && tx.tx_date.slice(0, 7) !== month) return false;
+          if (account !== 'all' && tx.account_code !== account) return false;
+          if (type !== 'all') {
+            if (type === 'transfer') {
+              if (tx.type !== 'transfer_out' && tx.type !== 'transfer_in') return false;
+            } else if (tx.type !== type) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .sort((a, b) => (a.tx_date === b.tx_date ? b.id - a.id : b.tx_date.localeCompare(a.tx_date)));
+    }
+
+    getSummary(month) {
+      const today = getDateParts();
+      const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : today.yearMonth;
+      const totalBalanceIdr = this.accounts.reduce((s, a) => s + Number(a.balance_idr), 0);
+
+      let monthIncomeIdr = 0;
+      let monthExpenseIdr = 0;
+      const catMap = new Map();
+
+      for (const tx of this.transactions) {
+        if (tx.is_adjust || tx.tx_date.slice(0, 7) !== targetMonth) continue;
+        if (tx.type === 'income') monthIncomeIdr += Number(tx.amount_idr);
+        else if (tx.type === 'expense') {
+          monthExpenseIdr += Number(tx.amount_idr);
+          catMap.set(tx.category, (catMap.get(tx.category) || 0) + Number(tx.amount_idr));
+        }
+      }
+
+      const categoryBreakdown = [...catMap.entries()]
+        .map(([category, total_idr]) => ({ category, total_idr }))
+        .sort((a, b) => b.total_idr - a.total_idr);
+
+      const bills = this.getBills();
+      const monthly = bills.filter((b) => b.cycle === 'monthly');
+      const yearly = bills.filter((b) => b.cycle === 'yearly');
+      const monthlyFixedTotalIdr = monthly.reduce((s, b) => s + b.estimated_idr, 0);
+      const yearlyFixedTotalIdr = yearly.reduce((s, b) => s + b.estimated_idr, 0);
+
+      return {
+        today: today.isoDate,
+        month: targetMonth,
+        totalBalanceIdr,
+        accounts: this.accounts,
+        monthIncomeIdr,
+        monthExpenseIdr,
+        monthNetIdr: monthIncomeIdr - monthExpenseIdr,
+        categoryBreakdown,
+        bills,
+        billsSummary: {
+          monthlyCount: monthly.length,
+          yearlyCount: yearly.length,
+          monthlyFixedTotalIdr,
+          yearlyFixedTotalIdr,
+          combinedMonthlyCommitmentIdr: monthlyFixedTotalIdr + Math.round(yearlyFixedTotalIdr / 12),
+        },
+        upcomingBills: bills.filter((b) => !b.isPaid).sort((a, b) => a.daysUntil - b.daysUntil),
+        recentTransactions: this.getTransactions({}).slice(0, 6),
+        fxRates: { ...this.meta.fx },
+      };
+    }
+
+    exportJson() {
+      return JSON.stringify(
+        {
+          app: 'ledger',
+          v: 1,
+          exported_at: new Date().toISOString(),
+          fx: this.meta.fx,
+          accounts: this.accounts,
+          bills: this.bills,
+          transactions: this.transactions,
+        },
+        null,
+        2
+      );
+    }
+
+    async importJson(raw) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.app !== 'ledger' || !Array.isArray(parsed.accounts)) {
+        throw new Error('Format backup Ledger tidak valid');
+      }
+      this.accounts = parsed.accounts;
+      this.bills = Array.isArray(parsed.bills) ? parsed.bills : [];
+      this.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+      this.meta.fx = { ...DEFAULT_META.fx, ...(parsed.fx || {}) };
+      this.meta.nextTxId = this.transactions.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0) + 1;
+      this.meta.nextBillId = this.bills.reduce((m, b) => Math.max(m, Number(b.id) || 0), 0) + 1;
+      await this.save({ saveAccounts: true, saveBills: true, saveTx: true });
+    }
+  }
+
+  root.LedgerStore = LedgerStore;
+  root._LedgerStorageTestHelpers = { splitUtf8Chunks, MAX_CHUNK_BYTES };
+})(typeof window !== 'undefined' ? window : globalThis);
