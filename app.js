@@ -10,71 +10,67 @@
   }
 
   const store = new window.LedgerStore();
+  const normalizeCat =
+    window.LedgerNormalizeCategory ||
+    ((cat) => String(cat || 'lifestyle').toLowerCase());
 
   const MONTH_SHORT = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
+  // Unified 6 expense categories used across Spend, Recurring, and Activity breakdown
   const EXPENSE_CATEGORIES = [
-    { id: 'dining', label: 'Dining & Coffee' },
-    { id: 'living', label: 'Living & Rent' },
+    { id: 'food', label: 'Food & Drink' },
+    { id: 'living', label: 'Living' },
     { id: 'wellness', label: 'Wellness' },
     { id: 'subscriptions', label: 'Subscriptions' },
     { id: 'business', label: 'Business' },
-    { id: 'software', label: 'Tools & Stack' },
-    { id: 'mobility', label: 'Mobility' },
     { id: 'lifestyle', label: 'Lifestyle' },
-    { id: 'other', label: 'Other' },
   ];
 
+  // 4 Add balance sources tailored for freelance/business (no Salary)
   const INCOME_CATEGORIES = [
-    { id: 'salary', label: 'Salary' },
-    { id: 'revenue', label: 'Business Revenue' },
-    { id: 'freelance', label: 'Client Work' },
-    { id: 'returns', label: 'Bot Returns' },
-    { id: 'other_income', label: 'Other Income' },
+    { id: 'freelance', label: 'Freelance' },
+    { id: 'revenue', label: 'Business' },
+    { id: 'returns', label: 'Trading / Bot' },
+    { id: 'other_income', label: 'Other' },
   ];
 
-  const BILL_CATEGORIES = [
-    { id: 'living', label: 'Living & Rent' },
-    { id: 'wellness', label: 'Wellness' },
-    { id: 'subscriptions', label: 'Subscriptions' },
-    { id: 'software', label: 'Tools & Stack' },
-    { id: 'business', label: 'Business' },
-    { id: 'other', label: 'Other' },
-  ];
+  const BILL_CATEGORIES = EXPENSE_CATEGORIES;
 
-  // Includes legacy Indonesian category IDs so historical CloudStorage data renders seamlessly
+  // Covers current canonical IDs + legacy IDs so historical CloudStorage entries render cleanly
   const CATEGORY_LABELS = {
-    dining: 'Dining & Coffee',
-    makan: 'Dining & Coffee',
-    living: 'Living & Rent',
-    kost: 'Living & Rent',
+    food: 'Food & Drink',
+    dining: 'Food & Drink',
+    makan: 'Food & Drink',
+    living: 'Living',
+    kost: 'Living',
     wellness: 'Wellness',
     gym: 'Wellness',
     subscriptions: 'Subscriptions',
     langganan: 'Subscriptions',
+    software: 'Subscriptions',
+    ops: 'Subscriptions',
     business: 'Business',
     warung: 'Business',
-    software: 'Tools & Stack',
-    ops: 'Tools & Stack',
-    mobility: 'Mobility',
-    transport: 'Mobility',
     lifestyle: 'Lifestyle',
-    other: 'Other',
-    lainnya: 'Other',
-    salary: 'Salary',
-    gaji: 'Salary',
-    revenue: 'Business Revenue',
-    omzet_warung: 'Business Revenue',
-    freelance: 'Client Work',
-    proyek: 'Client Work',
-    returns: 'Bot Returns',
-    bot: 'Bot Returns',
-    other_income: 'Other Income',
-    pemasukan: 'Other Income',
-    transfer: 'Transfer',
+    mobility: 'Lifestyle',
+    transport: 'Lifestyle',
+    other: 'Lifestyle',
+    lainnya: 'Lifestyle',
+    freelance: 'Freelance',
+    proyek: 'Freelance',
+    revenue: 'Business',
+    omzet_warung: 'Business',
+    returns: 'Trading / Bot',
+    trading: 'Trading / Bot',
+    bot: 'Trading / Bot',
+    other_income: 'Other',
+    pemasukan: 'Other',
+    salary: 'Other',
+    gaji: 'Other',
+    transfer: 'Move',
     reconciliation: 'Reconciliation',
     penyesuaian: 'Reconciliation',
   };
@@ -95,10 +91,25 @@
     summary: null,
     filterType: 'all',
     filterAccount: 'all',
-    txForm: { type: 'expense', currency: 'IDR', account: 'personal', toAccount: 'warung', category: 'dining', manualCat: false, expanded: false },
-    billForm: { cycle: 'monthly', account: 'personal', category: 'subscriptions', manualCat: false, expanded: false },
+    filterCategory: null,
+    txForm: {
+      editId: null,
+      type: 'expense',
+      currency: 'IDR',
+      account: 'personal',
+      toAccount: 'warung',
+      category: 'food',
+      manualCat: false,
+      lockedType: false,
+      allowMove: true,
+    },
+    billForm: {
+      cycle: 'monthly',
+      account: 'personal',
+      category: 'subscriptions',
+      manualCat: false,
+    },
     payBillAccount: 'personal',
-    payExpanded: false,
     adjustAccount: 'personal',
     selectedTxId: null,
   };
@@ -106,19 +117,16 @@
   const AUTO_EXPENSE_RULES = [
     ['wellness', /\b(whoop|gym|fitness|pilates|yoga|padel|tennis|run|vitamin|supplement|doctor|clinic|dentist|barber|haircut|skincare|massage|spa|sehat|obat)\b/i],
     ['living', /\b(kost|kos|rent|sewa|apt|apartment|studio|listrik|pln|water|wifi|internet|indihome|biznet|laundry|room|house)\b/i],
-    ['software', /\b(vps|server|domain|cloudflare|vercel|aws|digitalocean|hetzner|vultr|github|api|proxy|rpc|node|infra|hosting|gear)\b/i],
-    ['subscriptions', /\b(gemini|claude|chatgpt|openai|cursor|spotify|netflix|youtube|icloud|apple|google|adobe|figma|notion|canva|telegram|prime|disney|sub)\b/i],
-    ['dining', /\b(kopi|coffee|matcha|latte|cafe|makan|lunch|dinner|breakfast|food|gofood|grabfood|snack|boba|tea|sushi|ramen|burger|pizza|bakso|nasi|ayam|sarapan|jajan)\b/i],
-    ['mobility', /\b(grab|gojek|uber|taxi|bensin|fuel|pertamina|shell|parkir|parking|tol|toll|flight|tiket|ticket|train|kereta|motor|car)\b/i],
+    ['subscriptions', /\b(vps|server|domain|cloudflare|vercel|aws|digitalocean|hetzner|vultr|github|api|proxy|rpc|node|infra|hosting|gemini|claude|chatgpt|openai|cursor|spotify|netflix|youtube|icloud|apple|google|adobe|figma|notion|canva|telegram|prime|disney|sub|subs|subscription)\b/i],
+    ['food', /\b(kopi|coffee|matcha|latte|cafe|makan|lunch|dinner|breakfast|food|gofood|grabfood|snack|boba|tea|sushi|ramen|burger|pizza|bakso|nasi|ayam|sarapan|jajan|minum|eat|meal)\b/i],
     ['business', /\b(stok|stock|kulakan|supplier|inventory|restock|packaging|toko|store|shop|ads|marketing|warung|modal)\b/i],
-    ['lifestyle', /\b(baju|shoes|sepatu|uniqlo|zara|belanja|tokopedia|shopee|cinema|bioskop|concert|bar|hangout|gift|kado)\b/i],
+    ['lifestyle', /\b(grab|gojek|uber|taxi|bensin|fuel|pertamina|shell|parkir|parking|tol|toll|flight|tiket|ticket|train|kereta|motor|car|baju|shoes|sepatu|uniqlo|zara|belanja|tokopedia|shopee|cinema|bioskop|concert|bar|hangout|gift|kado|transport)\b/i],
   ];
 
   const AUTO_INCOME_RULES = [
-    ['salary', /\b(gaji|salary|payroll)\b/i],
-    ['revenue', /\b(omzet|sales|revenue|store|payout|setoran)\b/i],
-    ['freelance', /\b(client|project|proyek|freelance|invoice|fee)\b/i],
-    ['returns', /\b(bot|trade|trading|profit|yield|crypto|sol|pnl|dividen)\b/i],
+    ['freelance', /\b(client|project|proyek|freelance|invoice|fee|design|dev|web|work|jasa|dp|pelunasan)\b/i],
+    ['revenue', /\b(omzet|sales|revenue|business|bisnis|store|payout|setoran|toko|jualan)\b/i],
+    ['returns', /\b(bot|trade|trading|profit|yield|crypto|sol|btc|eth|usdt|pnl|dividen|airdrop|staking)\b/i],
   ];
 
   function inferCategory(text, mode) {
@@ -232,6 +240,11 @@
     return acc ? acc.name : code;
   }
 
+  function getCategoryLabel(category, txType = 'expense') {
+    const canon = normalizeCat(category, txType);
+    return CATEGORY_LABELS[canon] || CATEGORY_LABELS[category] || category || 'Lifestyle';
+  }
+
   function getCategoryIcon(category, txType) {
     if (txType === 'income') {
       return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7L7 17"/><path d="M7 9v8h8"/></svg>';
@@ -242,32 +255,21 @@
     if (txType === 'adjust' || category === 'reconciliation' || category === 'penyesuaian') {
       return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16"/><circle cx="9" cy="8" r="2"/><path d="M4 16h16"/><circle cx="15" cy="16" r="2"/></svg>';
     }
-    switch (category) {
+    const canon = normalizeCat(category, 'expense');
+    switch (canon) {
       case 'wellness':
-      case 'gym':
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>';
       case 'subscriptions':
-      case 'langganan':
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg>';
       case 'living':
-      case 'kost':
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
-      case 'dining':
-      case 'makan':
+      case 'food':
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h11v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2"/><path d="M8 6v1.5M12 6v1.5"/></svg>';
       case 'business':
-      case 'warung':
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
-      case 'software':
-      case 'ops':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><circle cx="8" cy="7" r="0.8" fill="currentColor"/><circle cx="8" cy="17" r="0.8" fill="currentColor"/></svg>';
-      case 'mobility':
-      case 'transport':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l1.5-5h11L19 12"/><rect x="3" y="12" width="18" height="6" rx="2"/><circle cx="7.5" cy="15" r="1"/><circle cx="16.5" cy="15" r="1"/></svg>';
       case 'lifestyle':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';
       default:
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>';
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';
     }
   }
 
@@ -369,7 +371,7 @@
     else if (tx.type === 'transfer_out') { sign = '−'; cls = 'transfer'; }
     else if (tx.type === 'adjust') { sign = tx.amount_idr >= 0 ? '+' : '−'; cls = 'adjust'; }
 
-    const catLabel = CATEGORY_LABELS[tx.category] || tx.category;
+    const catLabel = getCategoryLabel(tx.category, tx.type);
     const accName = getAccountName(tx.account_code);
     const title = tx.note || catLabel || 'Entry';
     const subMeta =
@@ -402,10 +404,21 @@
     );
   }
 
+  function syncTypeFilterChips() {
+    document.querySelectorAll('#typeFilters .chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.type === ui.filterType);
+    });
+  }
+
   function renderAll() {
     const s = store.getSummary(ui.month || undefined);
     ui.summary = s;
     ui.month = s.month;
+
+    // Clear stale category filter if the current month has no entries in that category
+    if (ui.filterCategory && !s.categoryBreakdown.some((c) => c.category === ui.filterCategory)) {
+      ui.filterCategory = null;
+    }
 
     const syncEl = document.getElementById('syncStatus');
     const syncLabel = document.getElementById('syncLabel');
@@ -420,13 +433,14 @@
       settingsSync.textContent = 'Local browser';
     }
 
-    // Overview Hero
+    // Overview Hero: Available (Personal + Business + Apple Pay) + subtle Saving line underneath
     const monthLabel = formatMonthLabel(s.month);
     document.getElementById('currentMonthLabel').textContent = monthLabel;
-    document.getElementById('totalBalance').innerHTML = formatHeroIdr(s.totalBalanceIdr);
+    document.getElementById('totalBalance').innerHTML = formatHeroIdr(s.availableBalanceIdr);
+    document.getElementById('savingBalanceVal').textContent = formatIdr(s.savingBalanceIdr);
 
     const deltaEl = document.getElementById('heroDelta');
-    deltaEl.classList.remove('pos', 'neg');
+    deltaEl.classList.remove('pos', 'neg', 'hidden');
     if (s.monthIncomeIdr > 0 || s.monthExpenseIdr > 0) {
       const net = s.monthNetIdr;
       if (net > 0) {
@@ -439,10 +453,10 @@
         deltaEl.textContent = `Break-even in ${monthLabel}`;
       }
     } else {
-      deltaEl.textContent = `No cashflow in ${monthLabel}`;
+      deltaEl.classList.add('hidden');
     }
 
-    // Cashflow card
+    // Cashflow card (Added / Spent)
     document.getElementById('monthIncome').textContent = formatIdr(s.monthIncomeIdr);
     document.getElementById('monthExpense').textContent = formatIdr(s.monthExpenseIdr);
 
@@ -455,17 +469,17 @@
       const rawPct = Math.round((s.monthExpenseIdr / s.monthIncomeIdr) * 100);
       ratioFill.style.width = `${Math.min(100, rawPct)}%`;
       if (s.monthNetIdr >= 0) {
-        ratioCaption.textContent = `${formatIdr(s.monthNetIdr)} saved this month`;
+        ratioCaption.textContent = `${formatIdr(s.monthNetIdr)} left this month`;
         ratioPct.textContent = `${rawPct}% spent`;
       } else {
         ratioFill.classList.add('over');
-        ratioCaption.textContent = `${formatIdr(Math.abs(s.monthNetIdr))} over monthly inflow`;
+        ratioCaption.textContent = `${formatIdr(Math.abs(s.monthNetIdr))} over added balance`;
         ratioPct.textContent = `${rawPct}%`;
       }
     } else if (s.monthExpenseIdr > 0) {
       ratioFill.style.width = '100%';
       ratioFill.classList.add('over');
-      ratioCaption.textContent = 'No inflow logged this month';
+      ratioCaption.textContent = 'No balance added this month';
       ratioPct.textContent = '';
     } else {
       ratioFill.style.width = '0%';
@@ -506,7 +520,7 @@
     } else if (s.bills.length) {
       upEl.innerHTML = `<div class="empty-box">All recurring plans are settled for this cycle.</div>`;
     } else {
-      upEl.innerHTML = `<div class="empty-box">No recurring bills yet. Add rent, wellness, or subscriptions in <strong>Recurring</strong>.</div>`;
+      upEl.innerHTML = `<div class="empty-box">No recurring bills yet. Add living, wellness, or subscriptions in <strong>Recurring</strong>.</div>`;
     }
 
     // Recent Activity
@@ -518,7 +532,7 @@
         .join('')}</div>`;
       bindTxClicks(recEl);
     } else {
-      recEl.innerHTML = `<div class="empty-box">No entries yet. Tap <strong>Spend</strong> or <strong>Income</strong> to log your first entry.</div>`;
+      recEl.innerHTML = `<div class="empty-box">No entries yet. Tap <strong>Spend</strong> or <strong>Add balance</strong> to start.</div>`;
     }
 
     // Recurring tab
@@ -537,7 +551,7 @@
       mEl.innerHTML = `<div class="ledger-group">${monthly.map((b) => renderBillRow(b, false)).join('')}</div>`;
       bindBillActions(mEl);
     } else {
-      mEl.innerHTML = `<div class="empty-box">No monthly items yet (e.g. rent, gym, AI tools).</div>`;
+      mEl.innerHTML = `<div class="empty-box">No monthly items yet (e.g. rent, gym, VPS, AI tools).</div>`;
     }
 
     const yEl = document.getElementById('yearlyBillsList');
@@ -549,8 +563,14 @@
     }
 
     // Activity tab
-    document.getElementById('breakdownMonthTag').textContent = monthLabel;
+    document.getElementById('breakdownMonthTag').textContent = ui.filterCategory
+      ? `${monthLabel} · Filtered`
+      : s.categoryBreakdown.length
+      ? `${monthLabel} · Tap to filter`
+      : monthLabel;
     document.getElementById('breakdownTotal').textContent = formatIdr(s.monthExpenseIdr);
+    document.getElementById('btnClearCatFilter').classList.toggle('hidden', !ui.filterCategory);
+
     const barEl = document.getElementById('breakdownBar');
     const bdEl = document.getElementById('categoryBreakdown');
 
@@ -565,30 +585,56 @@
       barEl.innerHTML = top
         .map((c, idx) => {
           const pct = Math.max(3, (c.total_idr / total) * 100);
-          return `<div class="stacked-seg" style="width:${pct}%;background:${BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length]}"></div>`;
+          const dimmed = ui.filterCategory && ui.filterCategory !== c.category ? ' dimmed' : '';
+          return `<div class="stacked-seg${dimmed}" style="width:${pct}%;background:${BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length]}"></div>`;
         })
         .join('');
 
       bdEl.innerHTML = top
         .map((c, idx) => {
           const pct = Math.round((c.total_idr / total) * 100);
+          const isActive = ui.filterCategory === c.category;
+          const isDimmed = Boolean(ui.filterCategory && !isActive);
           return `
-            <div class="bd-row">
+            <button type="button" class="bd-row bd-filter-row ${isActive ? 'active' : ''} ${isDimmed ? 'dimmed' : ''}" data-cat="${esc(c.category)}">
               <div class="bd-left">
                 <span class="bd-dot" style="background:${BREAKDOWN_PALETTE[idx % BREAKDOWN_PALETTE.length]}"></span>
-                <span class="bd-name">${esc(CATEGORY_LABELS[c.category] || c.category)}</span>
+                <span class="bd-name">${esc(getCategoryLabel(c.category, 'expense'))}</span>
               </div>
               <div class="bd-right">
                 <span class="bd-pct">${pct}%</span>
                 <span class="bd-val">${formatIdr(c.total_idr)}</span>
               </div>
-            </div>
+            </button>
           `;
         })
         .join('');
+
+      bdEl.querySelectorAll('[data-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = btn.dataset.cat;
+          if (ui.filterCategory === picked) {
+            ui.filterCategory = null;
+          } else {
+            ui.filterCategory = picked;
+            if (ui.filterType === 'income' || ui.filterType === 'transfer') {
+              ui.filterType = 'expense';
+              syncTypeFilterChips();
+            }
+          }
+          haptic('light');
+          renderAll();
+        });
+      });
     }
 
-    const items = store.getTransactions({ month: ui.month, type: ui.filterType, account: ui.filterAccount });
+    syncTypeFilterChips();
+    const items = store.getTransactions({
+      month: ui.month,
+      type: ui.filterType,
+      account: ui.filterAccount,
+      category: ui.filterCategory || 'all',
+    });
     const hEl = document.getElementById('historyList');
     if (!items.length) {
       hEl.innerHTML = `<div class="empty-box">No transactions match this filter.</div>`;
@@ -611,27 +657,25 @@
 
   /* ---- MODALS ---- */
 
-  function updateTxDetailsSummary() {
-    const mode = ui.txForm.type;
-    const today = (ui.summary && ui.summary.today) || '';
-    const pickedDate = document.getElementById('txDateInput').value || today;
-    const dateLabel = pickedDate === today ? 'Today' : formatShortDate(pickedDate);
-    const accLabel = getAccountName(ui.txForm.account);
-    const catLabel = CATEGORY_LABELS[ui.txForm.category] || ui.txForm.category;
-    const summaryText = mode === 'transfer' ? `Date · ${dateLabel}` : `${catLabel} · ${accLabel} · ${dateLabel}`;
-    document.getElementById('txDetailsSummary').textContent = summaryText;
-    document.getElementById('txDetailsCaret').textContent = ui.txForm.expanded ? 'Done ▴' : 'Edit ▾';
-    document.getElementById('txDetailsDrawer').classList.toggle('hidden', !ui.txForm.expanded);
-  }
-
   function syncTxModalMode() {
     const mode = ui.txForm.type;
-    document.querySelectorAll('#txTypeToggle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === mode));
+    const isEdit = Boolean(ui.txForm.editId);
 
-    const titles = { expense: 'Record expense', income: 'Record income', transfer: 'Move funds' };
-    const btns = { expense: 'Record expense', income: 'Record income', transfer: 'Move funds' };
-    document.getElementById('txModalTitle').textContent = titles[mode];
-    document.getElementById('txSubmitBtn').textContent = btns[mode];
+    const toggleWrap = document.getElementById('txTypeToggle');
+    toggleWrap.classList.toggle('hidden', ui.txForm.lockedType);
+    toggleWrap.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === mode);
+      if (b.dataset.val === 'transfer') {
+        b.classList.toggle('hidden', !ui.txForm.allowMove);
+      }
+    });
+
+    const addTitles = { expense: 'Record expense', income: 'Add balance', transfer: 'Move funds' };
+    const editTitles = { expense: 'Edit expense', income: 'Edit balance entry', transfer: 'Edit move' };
+    const addBtns = { expense: 'Record expense', income: 'Add balance', transfer: 'Move funds' };
+
+    document.getElementById('txModalTitle').textContent = isEdit ? editTitles[mode] : addTitles[mode];
+    document.getElementById('txSubmitBtn').textContent = isEdit ? 'Save changes' : addBtns[mode];
 
     document.getElementById('txTransferAccounts').classList.toggle('hidden', mode !== 'transfer');
     document.getElementById('txAccountWrap').classList.toggle('hidden', mode === 'transfer');
@@ -644,10 +688,15 @@
     const cats = mode === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
     if (!cats.some((c) => c.id === ui.txForm.category)) ui.txForm.category = cats[0].id;
 
+    document.getElementById('txCategoryLabel').textContent = mode === 'income' ? 'Source' : 'Category';
+    document.getElementById('txNoteLabel').textContent = mode === 'expense' ? 'What for?' : 'Note';
+
+    const catPillsEl = document.getElementById('txCategoryPills');
+    catPillsEl.className = mode === 'income' ? 'pill-grid-2' : 'pill-grid-3';
+
     const accs = getAccountItems();
     renderPills('txAccountPills', accs, ui.txForm.account, (v) => {
       ui.txForm.account = v;
-      updateTxDetailsSummary();
     });
     renderPills('txFromAccountPills', accs, ui.txForm.account, (v) => {
       ui.txForm.account = v;
@@ -660,17 +709,14 @@
     renderPills('txCategoryPills', cats, ui.txForm.category, (v) => {
       ui.txForm.category = v;
       ui.txForm.manualCat = true;
-      updateTxDetailsSummary();
     });
 
     document.getElementById('txNoteInput').placeholder =
       mode === 'income'
-        ? 'e.g. Salary, Store payout, Client work'
+        ? 'e.g. Client invoice, Business payout, Trading'
         : mode === 'transfer'
-        ? 'e.g. Profit sweep to Personal'
-        : 'e.g. Matcha, Gym pass, VPS';
-
-    updateTxDetailsSummary();
+        ? 'e.g. Move to Saving, Top up Apple Pay'
+        : 'e.g. Matcha, Gym, VPS, Grab';
   }
 
   function updateTxFxPreview() {
@@ -689,12 +735,17 @@
   }
 
   function openTxModal(mode = 'expense') {
+    ui.txForm.editId = null;
     ui.txForm.type = mode;
     ui.txForm.currency = 'IDR';
     ui.txForm.account = 'personal';
-    ui.txForm.toAccount = 'warung';
+    ui.txForm.toAccount = 'bot';
+    ui.txForm.category = mode === 'income' ? 'freelance' : 'food';
     ui.txForm.manualCat = false;
-    ui.txForm.expanded = false;
+    ui.txForm.lockedType = false;
+    ui.txForm.allowMove = true;
+
+    document.getElementById('txEditId').value = '';
     document.getElementById('txAmountInput').value = '';
     document.getElementById('txNoteInput').value = '';
     document.getElementById('txDateInput').value = (ui.summary && ui.summary.today) || '';
@@ -705,12 +756,47 @@
     setTimeout(() => document.getElementById('txAmountInput').focus(), 120);
   }
 
-  function updateBillDetailsSummary() {
-    const catLabel = CATEGORY_LABELS[ui.billForm.category] || ui.billForm.category;
-    const accLabel = getAccountName(ui.billForm.account);
-    document.getElementById('billDetailsSummary').textContent = `${catLabel} · ${accLabel}`;
-    document.getElementById('billDetailsCaret').textContent = ui.billForm.expanded ? 'Done ▴' : 'Edit ▾';
-    document.getElementById('billDetailsDrawer').classList.toggle('hidden', !ui.billForm.expanded);
+  function openEditTxModal(txId) {
+    const tx = store.transactions.find((t) => t.id === Number(txId));
+    if (!tx || tx.type === 'adjust') return;
+
+    const isTransfer = Boolean(tx.transfer_group_id);
+    ui.txForm.editId = tx.id;
+    ui.txForm.currency = (tx.currency_orig || 'IDR').toUpperCase();
+    ui.txForm.manualCat = true;
+
+    if (isTransfer) {
+      const pair = store.getTransferPair(tx);
+      ui.txForm.type = 'transfer';
+      ui.txForm.account = pair && pair.outTx ? pair.outTx.account_code : tx.account_code;
+      ui.txForm.toAccount = pair && pair.inTx ? pair.inTx.account_code : 'bot';
+      ui.txForm.category = 'transfer';
+      ui.txForm.lockedType = true;
+      ui.txForm.allowMove = true;
+    } else {
+      ui.txForm.type = tx.type === 'income' ? 'income' : 'expense';
+      ui.txForm.account = tx.account_code;
+      ui.txForm.toAccount = tx.account_code === 'personal' ? 'bot' : 'personal';
+      ui.txForm.category = normalizeCat(tx.category, ui.txForm.type);
+      ui.txForm.lockedType = Boolean(tx.bill_id);
+      ui.txForm.allowMove = false;
+    }
+
+    document.getElementById('txEditId').value = String(tx.id);
+    document.getElementById('txAmountInput').value =
+      ui.txForm.currency === 'IDR'
+        ? Math.round(Number(tx.amount_orig)).toLocaleString('id-ID')
+        : String(tx.amount_orig);
+    document.getElementById('txNoteInput').value = tx.note || '';
+    document.getElementById('txDateInput').value = tx.tx_date || (ui.summary && ui.summary.today) || '';
+    document.querySelectorAll('#txCurrencyToggle .cur-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.cur === ui.txForm.currency)
+    );
+
+    closeModal('txDetailModal');
+    syncTxModalMode();
+    updateTxFxPreview();
+    openModal('txModal');
   }
 
   function updateBillDateHint() {
@@ -769,12 +855,10 @@
     document.getElementById('billModalTitle').textContent = bill ? 'Edit recurring' : 'Add recurring';
     document.getElementById('btnDeleteBill').classList.toggle('hidden', !bill);
 
-    const legacyCatMap = { kost: 'living', gym: 'wellness', langganan: 'subscriptions', ops: 'software', warung: 'business', lainnya: 'other' };
     ui.billForm.cycle = bill ? bill.cycle : 'monthly';
     ui.billForm.account = bill ? bill.account_code : 'personal';
-    ui.billForm.category = bill ? (legacyCatMap[bill.category] || bill.category) : 'subscriptions';
+    ui.billForm.category = bill ? normalizeCat(bill.category, 'expense') : 'subscriptions';
     ui.billForm.manualCat = Boolean(bill);
-    ui.billForm.expanded = false;
 
     const today = (ui.summary && ui.summary.today) || new Date().toISOString().slice(0, 10);
     const defaultNextDate = bill ? bill.dueDate : addMonthsIso(today, 1);
@@ -790,25 +874,13 @@
 
     renderPills('billAccountPills', getAccountItems(), ui.billForm.account, (v) => {
       ui.billForm.account = v;
-      updateBillDetailsSummary();
     });
     renderPills('billCategoryPills', BILL_CATEGORIES, ui.billForm.category, (v) => {
       ui.billForm.category = v;
       ui.billForm.manualCat = true;
-      updateBillDetailsSummary();
     });
-    updateBillDetailsSummary();
     syncBillCycleUI();
     openModal('billModal');
-  }
-
-  function updatePayDetailsSummary() {
-    const today = (ui.summary && ui.summary.today) || '';
-    const picked = document.getElementById('payBillDateInput').value || today;
-    const dateLabel = picked === today ? 'Today' : formatShortDate(picked);
-    document.getElementById('payDetailsSummary').textContent = `${getAccountName(ui.payBillAccount)} · ${dateLabel}`;
-    document.getElementById('payDetailsCaret').textContent = ui.payExpanded ? 'Done ▴' : 'Edit ▾';
-    document.getElementById('payDetailsDrawer').classList.toggle('hidden', !ui.payExpanded);
   }
 
   function openPayBillModal(billId) {
@@ -823,12 +895,9 @@
     document.getElementById('payBillDateInput').value = (ui.summary && ui.summary.today) || '';
 
     ui.payBillAccount = bill.account_code;
-    ui.payExpanded = false;
     renderPills('payBillAccountPills', getAccountItems(), ui.payBillAccount, (v) => {
       ui.payBillAccount = v;
-      updatePayDetailsSummary();
     });
-    updatePayDetailsSummary();
     openModal('payBillModal');
   }
 
@@ -865,10 +934,10 @@
     if (!tx) return;
     ui.selectedTxId = tx.id;
     const typeLabel = {
-      expense: 'Outflow',
-      income: 'Inflow',
-      transfer_out: 'Transfer out',
-      transfer_in: 'Transfer in',
+      expense: 'Spend',
+      income: 'Add balance',
+      transfer_out: 'Move out',
+      transfer_in: 'Move in',
       adjust: 'Reconciliation',
     }[tx.type] || tx.type;
 
@@ -878,17 +947,32 @@
     amtEl.classList.toggle('income', tx.type === 'income');
     document.getElementById('txDetailType').textContent = tx.note || typeLabel;
 
-    const rows = [
-      ['Type', typeLabel],
-      ...(tx.currency_orig !== 'IDR' ? [['Original amount', formatOrig(tx.amount_orig, tx.currency_orig)]] : []),
-      ['Account', getAccountName(tx.account_code)],
-      ['Category', CATEGORY_LABELS[tx.category] || tx.category],
-      ['Description', tx.note || '—'],
-      ['Date', tx.tx_date],
-    ];
+    const rows = [['Type', typeLabel]];
+    if (tx.currency_orig !== 'IDR') {
+      rows.push(['Original amount', formatOrig(tx.amount_orig, tx.currency_orig)]);
+    }
+    if (tx.transfer_group_id) {
+      const pair = store.getTransferPair(tx);
+      if (pair && pair.outTx && pair.inTx) {
+        rows.push(['From', getAccountName(pair.outTx.account_code)]);
+        rows.push(['To', getAccountName(pair.inTx.account_code)]);
+      } else {
+        rows.push(['Account', getAccountName(tx.account_code)]);
+      }
+    } else {
+      rows.push(['Account', getAccountName(tx.account_code)]);
+      rows.push([tx.type === 'income' ? 'Source' : 'Category', getCategoryLabel(tx.category, tx.type)]);
+    }
+    rows.push(['Note', tx.note || '—']);
+    rows.push(['Date', formatShortDate(tx.tx_date)]);
+
     document.getElementById('txDetailBody').innerHTML = rows
       .map(([k, v]) => `<div class="detail-row"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
       .join('');
+
+    const canEdit = tx.type !== 'adjust';
+    document.getElementById('btnEditTx').classList.toggle('hidden', !canEdit);
+    document.getElementById('btnDetailDone').classList.toggle('hidden', canEdit);
     openModal('txDetailModal');
   }
 
@@ -927,6 +1011,7 @@
     renderAll();
   });
 
+  document.getElementById('heroSavingBtn').addEventListener('click', () => openAdjustModal('bot'));
   document.getElementById('btnQuickExpense').addEventListener('click', () => openTxModal('expense'));
   document.getElementById('btnQuickIncome').addEventListener('click', () => openTxModal('income'));
   document.getElementById('btnQuickTransfer').addEventListener('click', () => openTxModal('transfer'));
@@ -935,7 +1020,14 @@
   document.getElementById('btnAddBill').addEventListener('click', () => openBillModal(null));
 
   document.querySelectorAll('#txTypeToggle .seg-btn').forEach((b) =>
-    b.addEventListener('click', () => { ui.txForm.type = b.dataset.val; syncTxModalMode(); })
+    b.addEventListener('click', () => {
+      ui.txForm.type = b.dataset.val;
+      if (!ui.txForm.editId) {
+        ui.txForm.manualCat = false;
+        ui.txForm.category = ui.txForm.type === 'income' ? 'freelance' : 'food';
+      }
+      syncTxModalMode();
+    })
   );
   document.querySelectorAll('#txCurrencyToggle .cur-btn').forEach((b) =>
     b.addEventListener('click', () => {
@@ -962,31 +1054,43 @@
     const cur = ui.txForm.currency;
     const amount = parseNumeric(document.getElementById('txAmountInput').value, cur !== 'IDR');
     if (amount <= 0) return showToast('Enter an amount greater than 0');
+
+    const payload = {
+      type: ui.txForm.type,
+      amount_orig: amount,
+      currency_orig: cur,
+      account_code: ui.txForm.account,
+      to_account_code: ui.txForm.type === 'transfer' ? ui.txForm.toAccount : undefined,
+      category: ui.txForm.category,
+      note: document.getElementById('txNoteInput').value.trim(),
+      tx_date: document.getElementById('txDateInput').value,
+    };
+
     try {
-      await store.addTransaction({
-        type: ui.txForm.type,
-        amount_orig: amount,
-        currency_orig: cur,
-        account_code: ui.txForm.account,
-        to_account_code: ui.txForm.type === 'transfer' ? ui.txForm.toAccount : undefined,
-        category: ui.txForm.category,
-        note: document.getElementById('txNoteInput').value.trim(),
-        tx_date: document.getElementById('txDateInput').value,
-      });
-      closeModal('txModal');
-      haptic('success');
-      renderAll();
-      showToast(ui.txForm.type === 'transfer' ? 'Funds moved' : 'Entry saved');
+      if (ui.txForm.editId) {
+        await store.updateTransaction(ui.txForm.editId, payload);
+        closeModal('txModal');
+        haptic('success');
+        renderAll();
+        showToast('Entry updated');
+      } else {
+        await store.addTransaction(payload);
+        closeModal('txModal');
+        haptic('success');
+        renderAll();
+        showToast(
+          ui.txForm.type === 'transfer'
+            ? 'Funds moved'
+            : ui.txForm.type === 'income'
+            ? 'Balance added'
+            : 'Expense saved'
+        );
+      }
     } catch (err) {
       showToast(err.message);
     }
   });
 
-  document.getElementById('txDetailsToggle').addEventListener('click', () => {
-    ui.txForm.expanded = !ui.txForm.expanded;
-    updateTxDetailsSummary();
-  });
-  document.getElementById('txDateInput').addEventListener('change', updateTxDetailsSummary);
   document.getElementById('txNoteInput').addEventListener('input', (e) => {
     if (ui.txForm.manualCat || ui.txForm.type === 'transfer') return;
     const guessed = inferCategory(e.target.value, ui.txForm.type);
@@ -996,16 +1100,10 @@
       renderPills('txCategoryPills', cats, ui.txForm.category, (v) => {
         ui.txForm.category = v;
         ui.txForm.manualCat = true;
-        updateTxDetailsSummary();
       });
-      updateTxDetailsSummary();
     }
   });
 
-  document.getElementById('billDetailsToggle').addEventListener('click', () => {
-    ui.billForm.expanded = !ui.billForm.expanded;
-    updateBillDetailsSummary();
-  });
   document.getElementById('billDateInput').addEventListener('change', updateBillDateHint);
   document.getElementById('billNameInput').addEventListener('input', (e) => {
     if (ui.billForm.manualCat) return;
@@ -1015,9 +1113,7 @@
       renderPills('billCategoryPills', BILL_CATEGORIES, ui.billForm.category, (v) => {
         ui.billForm.category = v;
         ui.billForm.manualCat = true;
-        updateBillDetailsSummary();
       });
-      updateBillDetailsSummary();
     }
   });
 
@@ -1088,11 +1184,6 @@
     showToast('Recurring item removed');
   });
 
-  document.getElementById('payDetailsToggle').addEventListener('click', () => {
-    ui.payExpanded = !ui.payExpanded;
-    updatePayDetailsSummary();
-  });
-  document.getElementById('payBillDateInput').addEventListener('change', updatePayDetailsSummary);
   document.getElementById('payBillIdrInput').addEventListener('input', (e) => formatIntegerInput(e.target));
   document.getElementById('payBillForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1140,6 +1231,11 @@
     haptic('success');
     renderAll();
     showToast('Balance reconciled');
+  });
+
+  document.getElementById('btnEditTx').addEventListener('click', () => {
+    if (!ui.selectedTxId) return;
+    openEditTxModal(ui.selectedTxId);
   });
 
   document.getElementById('btnConfirmDeleteTx').addEventListener('click', async () => {
@@ -1191,10 +1287,19 @@
     }
   });
 
+  document.getElementById('btnClearCatFilter').addEventListener('click', () => {
+    ui.filterCategory = null;
+    haptic('light');
+    renderAll();
+  });
+
   document.querySelectorAll('#typeFilters .chip').forEach((chip) =>
     chip.addEventListener('click', () => {
       ui.filterType = chip.dataset.type;
-      document.querySelectorAll('#typeFilters .chip').forEach((c) => c.classList.toggle('active', c === chip));
+      if (ui.filterType !== 'expense') {
+        ui.filterCategory = null;
+      }
+      syncTypeFilterChips();
       renderAll();
     })
   );

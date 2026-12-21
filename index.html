@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -62,28 +62,36 @@
     <main class="content">
       <!-- TAB 1: OVERVIEW -->
       <section id="tab-home" class="tab-panel active">
-        <!-- Net Balance Hero (unboxed editorial layout) -->
+        <!-- Available Balance Hero (unboxed editorial layout) -->
         <div class="balance-hero">
-          <div class="eyebrow">Total balance</div>
+          <div class="eyebrow">Available</div>
           <div id="totalBalance" class="hero-amount"><span class="cur">Rp</span>0</div>
-          <div id="heroDelta" class="hero-delta">No cashflow recorded yet</div>
+          <div class="hero-meta-stack">
+            <button type="button" id="heroSavingBtn" class="hero-saving">
+              <span class="saving-pip" aria-hidden="true"></span>
+              <span>Saving</span>
+              <span class="dot-sep">&middot;</span>
+              <span id="savingBalanceVal" class="hero-saving-val">Rp 0</span>
+            </button>
+            <div id="heroDelta" class="hero-delta hidden"></div>
+          </div>
 
           <!-- Primary Actions -->
           <div class="action-bar">
             <button id="btnQuickExpense" class="cta-btn primary" type="button">
-              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M4.5 10h11" />
               </svg>
               <span>Spend</span>
             </button>
             <button id="btnQuickIncome" class="cta-btn secondary" type="button">
-              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M10 4.5v11M4.5 10h11" />
               </svg>
-              <span>Income</span>
+              <span>Add balance</span>
             </button>
-            <button id="btnQuickTransfer" class="cta-btn ghost" type="button" aria-label="Transfer between accounts">
-              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btnQuickTransfer" class="cta-btn ghost" type="button" aria-label="Move between accounts">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 7h12m0 0l-3-3m3 3l-3 3M16 13H4m0 0l3-3m-3 3l3 3" />
               </svg>
               <span>Move</span>
@@ -101,7 +109,7 @@
                     <path d="M9 3L3 9M3 4.5V9h4.5" />
                   </svg>
                 </span>
-                Inflow
+                Added
               </div>
               <div id="monthIncome" class="cf-val">Rp 0</div>
             </div>
@@ -113,7 +121,7 @@
                     <path d="M3 9l6-6M4.5 3H9v4.5" />
                   </svg>
                 </span>
-                Outflow
+                Spent
               </div>
               <div id="monthExpense" class="cf-val">Rp 0</div>
             </div>
@@ -179,7 +187,7 @@
 
         <div class="section-head">
           <h2>Monthly</h2>
-          <span class="section-hint">Rent, wellness, subscriptions</span>
+          <span class="section-hint">Living, wellness, subscriptions</span>
         </div>
         <div id="monthlyBillsList"></div>
 
@@ -198,7 +206,10 @@
               <h2>Spending</h2>
               <span id="breakdownMonthTag" class="section-hint"></span>
             </div>
-            <div id="breakdownTotal" class="breakdown-total">Rp 0</div>
+            <div class="breakdown-head-right">
+              <button type="button" id="btnClearCatFilter" class="clear-filter-btn hidden">Clear filter</button>
+              <div id="breakdownTotal" class="breakdown-total">Rp 0</div>
+            </div>
           </div>
           <div id="breakdownBar" class="stacked-bar hidden"></div>
           <div id="categoryBreakdown" class="breakdown-list"></div>
@@ -207,16 +218,16 @@
         <div class="filter-bar">
           <div class="pill-row" id="typeFilters">
             <button class="chip active" type="button" data-type="all">All</button>
-            <button class="chip" type="button" data-type="expense">Outflow</button>
-            <button class="chip" type="button" data-type="income">Inflow</button>
-            <button class="chip" type="button" data-type="transfer">Transfers</button>
+            <button class="chip" type="button" data-type="expense">Spent</button>
+            <button class="chip" type="button" data-type="income">Added</button>
+            <button class="chip" type="button" data-type="transfer">Moves</button>
           </div>
           <div class="pill-row" id="accountFilters">
             <button class="chip active" type="button" data-account="all">All accounts</button>
             <button class="chip" type="button" data-account="personal">Personal</button>
             <button class="chip" type="button" data-account="warung">Business</button>
-            <button class="chip" type="button" data-account="ops">Operations</button>
-            <button class="chip" type="button" data-account="bot">Capital</button>
+            <button class="chip" type="button" data-account="bot">Saving</button>
+            <button class="chip" type="button" data-account="ops">Apple Pay</button>
           </div>
         </div>
 
@@ -255,7 +266,7 @@
     </nav>
   </div>
 
-  <!-- MODAL 1: ADD TRANSACTION -->
+  <!-- MODAL 1: ADD / EDIT TRANSACTION -->
   <div id="txModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet">
       <div class="sheet-handle"></div>
@@ -270,11 +281,13 @@
 
       <div class="segmented" id="txTypeToggle">
         <button type="button" class="seg-btn active" data-val="expense">Spend</button>
-        <button type="button" class="seg-btn" data-val="income">Income</button>
+        <button type="button" class="seg-btn" data-val="income">Add balance</button>
         <button type="button" class="seg-btn" data-val="transfer">Move</button>
       </div>
 
       <form id="txForm" class="sheet-form">
+        <input type="hidden" id="txEditId" value="" />
+
         <div class="amount-box">
           <div class="amount-top">
             <span class="amount-label">Amount</span>
@@ -306,43 +319,36 @@
         </div>
 
         <div class="field">
-          <label for="txNoteInput">What for?</label>
-          <input id="txNoteInput" type="text" placeholder="e.g. Matcha, Gym pass, VPS" />
+          <label id="txNoteLabel" for="txNoteInput">What for?</label>
+          <input id="txNoteInput" type="text" placeholder="e.g. Matcha, Gym, VPS, Grab" />
         </div>
 
-        <!-- Transfer-only account pickers stay visible -->
+        <!-- Transfer account pickers (always visible in Move mode) -->
         <div id="txTransferAccounts" class="transfer-fields hidden">
           <div class="field">
             <label>From account</label>
-            <div id="txFromAccountPills" class="pill-grid"></div>
+            <div id="txFromAccountPills" class="pill-grid-4"></div>
           </div>
           <div class="field">
             <label>To account</label>
-            <div id="txToAccountPills" class="pill-grid"></div>
+            <div id="txToAccountPills" class="pill-grid-4"></div>
           </div>
         </div>
 
-        <!-- Compact summary bar for Spend / Income (auto-filled, tap to customize) -->
-        <button type="button" id="txDetailsToggle" class="details-toggle">
-          <span id="txDetailsSummary" class="details-summary">Dining &amp; Coffee · Personal · Today</span>
-          <span class="details-caret" id="txDetailsCaret">Edit &#9662;</span>
-        </button>
+        <!-- Direct 1-tap Account & Category (always visible, no drawer) -->
+        <div id="txAccountWrap" class="field">
+          <label>Account</label>
+          <div id="txAccountPills" class="pill-grid-4"></div>
+        </div>
 
-        <div id="txDetailsDrawer" class="details-drawer hidden">
-          <div id="txCategoryWrap" class="field">
-            <label>Category</label>
-            <div id="txCategoryPills" class="pill-wrap"></div>
-          </div>
+        <div id="txCategoryWrap" class="field">
+          <label id="txCategoryLabel">Category</label>
+          <div id="txCategoryPills" class="pill-grid-3"></div>
+        </div>
 
-          <div id="txAccountWrap" class="field">
-            <label>Account</label>
-            <div id="txAccountPills" class="pill-grid"></div>
-          </div>
-
-          <div class="field">
-            <label for="txDateInput">Date</label>
-            <input id="txDateInput" type="date" />
-          </div>
+        <div class="inline-date-row">
+          <label for="txDateInput">Date</label>
+          <input id="txDateInput" type="date" class="compact-date-input" />
         </div>
 
         <button type="submit" id="txSubmitBtn" class="btn-primary full">Record expense</button>
@@ -373,7 +379,7 @@
 
         <div class="field">
           <label for="billNameInput">Name</label>
-          <input id="billNameInput" type="text" placeholder="e.g. VPS, Studio Rent, Whoop, Gym" required />
+          <input id="billNameInput" type="text" placeholder="e.g. VPS, Rent, Whoop, Gym" required />
         </div>
 
         <div class="field-row">
@@ -395,24 +401,18 @@
         <div class="field">
           <label for="billDateInput">Next due date</label>
           <input id="billDateInput" type="date" required />
-          <div id="billDateHint" class="field-help">Pick your next due date (or the date you last paid and we'll roll it to next cycle).</div>
+          <div id="billDateHint" class="field-help">Pick your next due date (or the date you last paid and we roll it forward).</div>
         </div>
 
-        <button type="button" id="billDetailsToggle" class="details-toggle">
-          <span id="billDetailsSummary" class="details-summary">Subscriptions · Personal</span>
-          <span class="details-caret" id="billDetailsCaret">Edit &#9662;</span>
-        </button>
+        <!-- Direct 1-tap Account & Category (always visible, no drawer) -->
+        <div class="field">
+          <label>Account</label>
+          <div id="billAccountPills" class="pill-grid-4"></div>
+        </div>
 
-        <div id="billDetailsDrawer" class="details-drawer hidden">
-          <div class="field">
-            <label>Category</label>
-            <div id="billCategoryPills" class="pill-wrap"></div>
-          </div>
-
-          <div class="field">
-            <label>Account</label>
-            <div id="billAccountPills" class="pill-grid"></div>
-          </div>
+        <div class="field">
+          <label>Category</label>
+          <div id="billCategoryPills" class="pill-grid-3"></div>
         </div>
 
         <div class="sheet-actions">
@@ -449,21 +449,14 @@
           <div class="field-help">Adjust if your card or bank statement shows a slightly different IDR total.</div>
         </div>
 
-        <button type="button" id="payDetailsToggle" class="details-toggle">
-          <span id="payDetailsSummary" class="details-summary">Personal · Today</span>
-          <span class="details-caret" id="payDetailsCaret">Edit &#9662;</span>
-        </button>
+        <div class="field">
+          <label>Paid from</label>
+          <div id="payBillAccountPills" class="pill-grid-4"></div>
+        </div>
 
-        <div id="payDetailsDrawer" class="details-drawer hidden">
-          <div class="field">
-            <label>Paid from</label>
-            <div id="payBillAccountPills" class="pill-grid"></div>
-          </div>
-
-          <div class="field">
-            <label for="payBillDateInput">Payment date</label>
-            <input id="payBillDateInput" type="date" />
-          </div>
+        <div class="inline-date-row">
+          <label for="payBillDateInput">Payment date</label>
+          <input id="payBillDateInput" type="date" class="compact-date-input" />
         </div>
 
         <button type="submit" class="btn-primary full">Pay &amp; deduct balance</button>
@@ -488,7 +481,7 @@
       <form id="adjustForm" class="sheet-form">
         <div class="field">
           <label>Account</label>
-          <div id="adjustAccountPills" class="pill-grid"></div>
+          <div id="adjustAccountPills" class="pill-grid-4"></div>
         </div>
 
         <div class="metric-row">
@@ -523,12 +516,13 @@
       </div>
       <div class="detail-hero">
         <div id="txDetailAmount" class="detail-amount">Rp 0</div>
-        <div id="txDetailType" class="detail-subtitle">Expense</div>
+        <div id="txDetailType" class="detail-subtitle">Spend</div>
       </div>
       <div id="txDetailBody" class="detail-body"></div>
       <div class="sheet-actions">
-        <button type="button" class="btn-secondary grow" data-close="txDetailModal">Done</button>
-        <button type="button" id="btnConfirmDeleteTx" class="btn-danger grow">Delete entry</button>
+        <button type="button" id="btnEditTx" class="btn-primary grow">Edit</button>
+        <button type="button" id="btnDetailDone" class="btn-secondary grow hidden" data-close="txDetailModal">Done</button>
+        <button type="button" id="btnConfirmDeleteTx" class="btn-danger grow">Delete</button>
       </div>
     </div>
   </div>
@@ -587,7 +581,7 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./storage.js?v=3"></script>
-  <script src="./app.js?v=3"></script>
+  <script src="./storage.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

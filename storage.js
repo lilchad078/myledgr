@@ -4,25 +4,83 @@
   // Safe chunk size in UTF-8 bytes (Telegram CloudStorage limit is 4096 bytes per value)
   const MAX_CHUNK_BYTES = 3200;
   const DEFAULT_TZ = 'Asia/Makassar';
+  const SAVING_ACCOUNT_CODE = 'bot';
 
+  // Legacy account codes (personal, warung, bot, ops) are preserved so existing
+  // Telegram CloudStorage balances and transactions migrate seamlessly.
   const DEFAULT_ACCOUNTS = [
     { code: 'personal', name: 'Personal', subtitle: 'Everyday', color: '#E4E4E7', balance_idr: 0 },
-    { code: 'warung', name: 'Business', subtitle: 'Commerce', color: '#D4A373', balance_idr: 0 },
-    { code: 'ops', name: 'Operations', subtitle: 'Tools & stack', color: '#94A3B8', balance_idr: 0 },
-    { code: 'bot', name: 'Capital', subtitle: 'Bots & reserve', color: '#6EE7B7', balance_idr: 0 },
+    { code: 'warung', name: 'Business', subtitle: 'Work & ventures', color: '#D4A373', balance_idr: 0 },
+    { code: 'bot', name: 'Saving', subtitle: 'Reserve', color: '#6EE7B7', balance_idr: 0 },
+    { code: 'ops', name: 'Apple Pay', subtitle: 'Cards & tap', color: '#94A3B8', balance_idr: 0 },
   ];
+
+  const ACCOUNT_ORDER = ['personal', 'warung', 'bot', 'ops'];
 
   const LEGACY_ACCOUNT_NAMES = {
     personal: ['Personal'],
-    warung: ['Warung'],
-    ops: ['Ops'],
-    bot: ['Bot'],
+    warung: ['Warung', 'Business'],
+    bot: ['Bot', 'Capital', 'Saving'],
+    ops: ['Ops', 'Operations', 'Apple Pay'],
+  };
+
+  const LEGACY_ACCOUNT_SUBTITLES = {
+    personal: ['Everyday'],
+    warung: ['Commerce', 'Work & ventures'],
+    bot: ['Bots & reserve', 'Reserve'],
+    ops: ['Tools & stack', 'Cards & tap'],
   };
 
   const LEGACY_COLORS = new Set(['#38BDF8', '#F59E0B', '#A78BFA', '#34D399']);
 
+  const EXPENSE_CATEGORY_MAP = {
+    food: 'food',
+    dining: 'food',
+    makan: 'food',
+    living: 'living',
+    kost: 'living',
+    wellness: 'wellness',
+    gym: 'wellness',
+    subscriptions: 'subscriptions',
+    langganan: 'subscriptions',
+    software: 'subscriptions',
+    ops: 'subscriptions',
+    business: 'business',
+    warung: 'business',
+    lifestyle: 'lifestyle',
+    mobility: 'lifestyle',
+    transport: 'lifestyle',
+    other: 'lifestyle',
+    lainnya: 'lifestyle',
+  };
+
+  const INCOME_CATEGORY_MAP = {
+    freelance: 'freelance',
+    proyek: 'freelance',
+    revenue: 'revenue',
+    business: 'revenue',
+    omzet_warung: 'revenue',
+    returns: 'returns',
+    trading: 'returns',
+    bot: 'returns',
+    other_income: 'other_income',
+    pemasukan: 'other_income',
+    salary: 'other_income',
+    gaji: 'other_income',
+  };
+
+  function normalizeCategory(cat, type = 'expense') {
+    const key = String(cat || '').trim().toLowerCase();
+    if (type === 'transfer_in' || type === 'transfer_out' || type === 'transfer') return 'transfer';
+    if (type === 'adjust') return 'reconciliation';
+    if (type === 'income') {
+      return INCOME_CATEGORY_MAP[key] || 'other_income';
+    }
+    return EXPENSE_CATEGORY_MAP[key] || 'lifestyle';
+  }
+
   const DEFAULT_META = {
-    v: 1,
+    v: 2,
     fx: { IDR: 1, USD: 16500, SGD: 12300 },
     nextTxId: 1,
     nextBillId: 1,
@@ -35,20 +93,38 @@
       return JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS));
     }
     const defaultsByCode = new Map(DEFAULT_ACCOUNTS.map((a) => [a.code, a]));
-    return list.map((acc) => {
+    const mapped = list.map((acc) => {
       const def = defaultsByCode.get(acc.code);
       if (!def) return { ...acc, balance_idr: Number(acc.balance_idr) || 0 };
       const legacyNames = LEGACY_ACCOUNT_NAMES[acc.code] || [];
+      const legacySubs = LEGACY_ACCOUNT_SUBTITLES[acc.code] || [];
       const shouldRename = !acc.name || legacyNames.includes(acc.name);
+      const shouldResub = !acc.subtitle || legacySubs.includes(acc.subtitle);
       const shouldRecolor = !acc.color || LEGACY_COLORS.has(String(acc.color).toUpperCase());
       return {
         ...def,
         ...acc,
         name: shouldRename ? def.name : acc.name,
-        subtitle: acc.subtitle || def.subtitle,
+        subtitle: shouldResub ? def.subtitle : acc.subtitle,
         color: shouldRecolor ? def.color : acc.color,
         balance_idr: Number(acc.balance_idr) || 0,
       };
+    });
+
+    // Ensure any missing default account exists and keep canonical display order
+    const byCode = new Map(mapped.map((a) => [a.code, a]));
+    for (const def of DEFAULT_ACCOUNTS) {
+      if (!byCode.has(def.code)) {
+        mapped.push(JSON.parse(JSON.stringify(def)));
+      }
+    }
+    return mapped.sort((a, b) => {
+      const ia = ACCOUNT_ORDER.indexOf(a.code);
+      const ib = ACCOUNT_ORDER.indexOf(b.code);
+      if (ia === -1 && ib === -1) return 0;
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
     });
   }
 
@@ -359,6 +435,14 @@
       return { fxRate: rate, amountIdr: Math.round(Number(amountOrig) * rate) };
     }
 
+    getTransferPair(tx) {
+      if (!tx || !tx.transfer_group_id) return null;
+      const pair = this.transactions.filter((t) => t.transfer_group_id === tx.transfer_group_id);
+      const outTx = pair.find((t) => t.type === 'transfer_out') || null;
+      const inTx = pair.find((t) => t.type === 'transfer_in') || null;
+      return { outTx, inTx };
+    }
+
     async addTransaction({
       type,
       amount_orig,
@@ -440,7 +524,7 @@
         fx_rate: finalFxRate,
         amount_idr: finalIdr,
         account_code,
-        category: (category || (type === 'income' ? 'other_income' : 'other')).trim(),
+        category: normalizeCategory(category, type),
         note: note.trim(),
         bill_id,
         bill_period,
@@ -452,6 +536,105 @@
 
       this.transactions.unshift(tx);
       acc.balance_idr += type === 'income' ? finalIdr : -finalIdr;
+      await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
+      return tx;
+    }
+
+    async updateTransaction(id, fields) {
+      const txId = Number(id);
+      const tx = this.transactions.find((t) => t.id === txId);
+      if (!tx) throw new Error('Entry not found');
+      if (tx.type === 'adjust') throw new Error('Reconciliation entries cannot be edited directly');
+
+      const cleanOrig = Number(fields.amount_orig);
+      if (!Number.isFinite(cleanOrig) || cleanOrig <= 0) throw new Error('Enter an amount greater than 0');
+
+      const cur = String(fields.currency_orig || tx.currency_orig || 'IDR').toUpperCase();
+      let finalIdr;
+      let finalFxRate;
+      if (fields.amount_idr !== undefined && fields.amount_idr !== null && Number(fields.amount_idr) > 0) {
+        finalIdr = Math.round(Number(fields.amount_idr));
+        finalFxRate = cur === 'IDR' ? 1 : Number((finalIdr / cleanOrig).toFixed(2));
+      } else if (
+        cleanOrig === Number(tx.amount_orig) &&
+        cur === String(tx.currency_orig || 'IDR').toUpperCase() &&
+        Number(tx.amount_idr) > 0
+      ) {
+        finalIdr = Math.round(Number(tx.amount_idr));
+        finalFxRate = Number(tx.fx_rate) || 1;
+      } else {
+        const conv = this.toIdr(cleanOrig, cur);
+        finalIdr = conv.amountIdr;
+        finalFxRate = conv.fxRate;
+      }
+
+      const effectiveDate =
+        fields.tx_date && /^\d{4}-\d{2}-\d{2}$/.test(fields.tx_date) ? fields.tx_date : tx.tx_date;
+
+      // Transfer pair edit
+      if (tx.transfer_group_id) {
+        const pair = this.getTransferPair(tx);
+        if (!pair || !pair.outTx || !pair.inTx) throw new Error('Transfer pair is incomplete');
+        const newFromCode = fields.account_code || pair.outTx.account_code;
+        const newToCode = fields.to_account_code || pair.inTx.account_code;
+        if (newFromCode === newToCode) throw new Error('Select a different destination account');
+
+        const oldFromAcc = this.getAccount(pair.outTx.account_code);
+        const oldToAcc = this.getAccount(pair.inTx.account_code);
+        const newFromAcc = this.getAccount(newFromCode);
+        const newToAcc = this.getAccount(newToCode);
+
+        // Revert old balances
+        oldFromAcc.balance_idr += Number(pair.outTx.amount_idr);
+        oldToAcc.balance_idr -= Number(pair.inTx.amount_idr);
+
+        const cleanNote =
+          fields.note !== undefined && String(fields.note).trim()
+            ? String(fields.note).trim()
+            : `${newFromAcc.name} to ${newToAcc.name}`;
+
+        pair.outTx.account_code = newFromCode;
+        pair.inTx.account_code = newToCode;
+        for (const item of [pair.outTx, pair.inTx]) {
+          item.amount_orig = cleanOrig;
+          item.currency_orig = cur;
+          item.fx_rate = finalFxRate;
+          item.amount_idr = finalIdr;
+          item.note = cleanNote;
+          item.tx_date = effectiveDate;
+        }
+
+        // Apply new balances
+        newFromAcc.balance_idr -= finalIdr;
+        newToAcc.balance_idr += finalIdr;
+
+        await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
+        return pair.outTx;
+      }
+
+      // Expense / Income edit
+      const nextType = fields.type && ['expense', 'income'].includes(fields.type) ? fields.type : tx.type;
+      const newAccCode = fields.account_code || tx.account_code;
+      const oldAcc = this.getAccount(tx.account_code);
+      const newAcc = this.getAccount(newAccCode);
+
+      // Revert old balance effect
+      if (tx.type === 'income') oldAcc.balance_idr -= Number(tx.amount_idr);
+      else if (tx.type === 'expense') oldAcc.balance_idr += Number(tx.amount_idr);
+
+      tx.type = nextType;
+      tx.amount_orig = cleanOrig;
+      tx.currency_orig = cur;
+      tx.fx_rate = finalFxRate;
+      tx.amount_idr = finalIdr;
+      tx.account_code = newAccCode;
+      tx.category = normalizeCategory(fields.category !== undefined ? fields.category : tx.category, nextType);
+      tx.note = fields.note !== undefined ? String(fields.note).trim() : tx.note;
+      tx.tx_date = effectiveDate;
+
+      // Apply new balance effect
+      newAcc.balance_idr += nextType === 'income' ? finalIdr : -finalIdr;
+
       await this.save({ saveAccounts: true, saveBills: false, saveTx: true });
       return tx;
     }
@@ -533,6 +716,7 @@
             bill.cycle === 'yearly' ? Math.round(estimated_idr / 12) : estimated_idr;
           return {
             ...bill,
+            category: normalizeCategory(bill.category, 'expense'),
             estimated_idr,
             monthly_equivalent_idr,
             ...computeBillDue(bill, today),
@@ -579,7 +763,7 @@
         month_of_year: finalMonth,
         start_date: normalizedStart,
         account_code,
-        category: category || 'subscriptions',
+        category: normalizeCategory(category, 'expense'),
         last_paid_period: null,
         created_at: new Date().toISOString(),
       };
@@ -613,7 +797,7 @@
         this.getAccount(fields.account_code);
         bill.account_code = fields.account_code;
       }
-      if (fields.category !== undefined) bill.category = fields.category;
+      if (fields.category !== undefined) bill.category = normalizeCategory(fields.category, 'expense');
 
       await this.save({ saveAccounts: false, saveBills: true, saveTx: false });
       return bill;
@@ -636,7 +820,7 @@
         currency_orig: bill.currency_orig,
         amount_idr: amount_idr ? Math.round(Number(amount_idr)) : undefined,
         account_code: account_code || bill.account_code,
-        category: bill.category || 'subscriptions',
+        category: normalizeCategory(bill.category, 'expense'),
         note: `${bill.name} · ${bill.cycle === 'yearly' ? 'Annual' : 'Monthly'}`,
         bill_id: bill.id,
         bill_period: due.periodKey,
@@ -664,7 +848,7 @@
       await this.save({ saveAccounts: false, saveBills: false, saveTx: false });
     }
 
-    getTransactions({ month, type = 'all', account = 'all' } = {}) {
+    getTransactions({ month, type = 'all', account = 'all', category = 'all' } = {}) {
       return this.transactions
         .filter((tx) => {
           if (month && tx.tx_date.slice(0, 7) !== month) return false;
@@ -676,6 +860,10 @@
               return false;
             }
           }
+          if (category && category !== 'all') {
+            if (tx.type !== 'expense') return false;
+            if (normalizeCategory(tx.category, 'expense') !== category) return false;
+          }
           return true;
         })
         .sort((a, b) => (a.tx_date === b.tx_date ? b.id - a.id : b.tx_date.localeCompare(a.tx_date)));
@@ -685,6 +873,9 @@
       const today = getDateParts();
       const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : today.yearMonth;
       const totalBalanceIdr = this.accounts.reduce((s, a) => s + Number(a.balance_idr), 0);
+      const savingAcc = this.accounts.find((a) => a.code === SAVING_ACCOUNT_CODE);
+      const savingBalanceIdr = savingAcc ? Number(savingAcc.balance_idr) : 0;
+      const availableBalanceIdr = totalBalanceIdr - savingBalanceIdr;
 
       let monthIncomeIdr = 0;
       let monthExpenseIdr = 0;
@@ -695,7 +886,8 @@
         if (tx.type === 'income') monthIncomeIdr += Number(tx.amount_idr);
         else if (tx.type === 'expense') {
           monthExpenseIdr += Number(tx.amount_idr);
-          catMap.set(tx.category, (catMap.get(tx.category) || 0) + Number(tx.amount_idr));
+          const canonCat = normalizeCategory(tx.category, 'expense');
+          catMap.set(canonCat, (catMap.get(canonCat) || 0) + Number(tx.amount_idr));
         }
       }
 
@@ -713,6 +905,8 @@
         today: today.isoDate,
         month: targetMonth,
         totalBalanceIdr,
+        availableBalanceIdr,
+        savingBalanceIdr,
         accounts: this.accounts,
         monthIncomeIdr,
         monthExpenseIdr,
@@ -736,7 +930,7 @@
       return JSON.stringify(
         {
           app: 'ledger',
-          v: 1,
+          v: 2,
           exported_at: new Date().toISOString(),
           fx: this.meta.fx,
           accounts: this.accounts,
@@ -764,5 +958,12 @@
   }
 
   root.LedgerStore = LedgerStore;
-  root._LedgerStorageTestHelpers = { splitUtf8Chunks, MAX_CHUNK_BYTES, normalizeAccounts };
+  root.LedgerNormalizeCategory = normalizeCategory;
+  root._LedgerStorageTestHelpers = {
+    splitUtf8Chunks,
+    MAX_CHUNK_BYTES,
+    normalizeAccounts,
+    normalizeCategory,
+    SAVING_ACCOUNT_CODE,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
